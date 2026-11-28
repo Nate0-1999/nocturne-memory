@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "044dfbce8f4b9b7f197691f8311616e1c4b6de86"
+      "head": "2b340d8a8abb77e4a7c4d066361a9cf78f7ddfe7"
     }
   ],
   "unmapped": {
@@ -18,10 +18,11 @@
     "spine/verification/m8pl/FL-196.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "spine/verification/m8pl/SHA256SUMS": "Inherited from the parent stack. M8PN has no change to this path.",
     "spine/verification/m8pl/ledger-report.json": "Inherited from the parent stack. M8PN has no change to this path.",
-    "spine/verification/m8pn/FL-195.png": "M8PN installed walk evidence, coverage record or integrity manifest.",
-    "spine/verification/m8pn/FL-196.png": "M8PN installed walk evidence, coverage record or integrity manifest.",
-    "spine/verification/m8pn/SHA256SUMS": "M8PN installed walk evidence, coverage record or integrity manifest.",
-    "spine/verification/m8pn/ledger-report.json": "M8PN installed walk evidence, coverage record or integrity manifest.",
+    "spine/verification/m8pn/FL-195.png": "Installed M8PN verification, walk driver, coverage report or checksum.",
+    "spine/verification/m8pn/FL-196.png": "Installed M8PN verification, walk driver, coverage report or checksum.",
+    "spine/verification/m8pn/SHA256SUMS": "Installed M8PN verification, walk driver, coverage report or checksum.",
+    "spine/verification/m8pn/ledger-report.json": "Installed M8PN verification, walk driver, coverage report or checksum.",
+    "spine/verification/m8pn/return2-install.txt": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "spine/verification/m8td/FL-195.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "spine/verification/m8td/FL-196.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "spine/verification/m8td/SHA256SUMS": "Inherited from the parent stack. M8PN has no change to this path.",
