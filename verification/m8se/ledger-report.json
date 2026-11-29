@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "6819d4b43e05a7ace1c4366cb54efb91201c6c3d"
+      "head": "5b27635b855c790e50aca663d5b82e4132ce1ec4"
     }
   ],
   "unmapped": {
@@ -16,6 +16,10 @@
     "spine/tests/test_packaging.py": "Checks the paired wheel version.",
     "spine/verification/m8sb/SHA256SUMS": "This path changed in a parent and M8SE made no changes after the parent merge.",
     "spine/verification/m8sb/ledger-report.json": "This path changed in a parent and M8SE made no changes after the parent merge.",
+    "spine/verification/m8se/FL-195.png": "M8SE verification evidence, executable walk or coverage declaration.",
+    "spine/verification/m8se/FL-196.png": "M8SE verification evidence, executable walk or coverage declaration.",
+    "spine/verification/m8se/SHA256SUMS": "M8SE verification evidence, executable walk or coverage declaration.",
+    "spine/verification/m8se/ledger-report.json": "M8SE verification evidence, executable walk or coverage declaration.",
     "spine/verification/m8td/FL-195.png": "This path changed in a parent and M8SE made no changes after the parent merge.",
     "spine/verification/m8td/FL-196.png": "This path changed in a parent and M8SE made no changes after the parent merge.",
     "spine/verification/m8td/SHA256SUMS": "This path changed in a parent and M8SE made no changes after the parent merge.",
@@ -34,10 +38,7 @@
     "spine/verification/m8ts/SHA256SUMS": "This path changed in a parent and M8SE made no changes after the parent merge.",
     "spine/verification/m8ts/ledger-report.json": "This path changed in a parent and M8SE made no changes after the parent merge.",
     "spine/verification/m8ts/rules-control.txt": "This path changed in a parent and M8SE made no changes after the parent merge.",
-    "spine/verification/m8se/FL-195.png": "M8SE verification evidence, executable walk or coverage declaration.",
-    "spine/verification/m8se/FL-196.png": "M8SE verification evidence, executable walk or coverage declaration.",
-    "spine/verification/m8se/SHA256SUMS": "M8SE verification evidence, executable walk or coverage declaration.",
-    "spine/verification/m8se/ledger-report.json": "M8SE verification evidence, executable walk or coverage declaration."
+    "spine/verification/m8se/return-1/installed-hashes.json": "M8SE verification evidence, executable walk or coverage declaration."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
