@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "6771cff383808a4055c8ae160ff9bd7127f4744f"
+      "head": "4ea9b8d89d67327f3e6d25e07efd18c41ae76b19"
     }
   ],
   "unmapped": {
@@ -24,6 +24,7 @@
     "spine/verification/m8pn/ledger-report.json": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "spine/verification/m8pn/return2-install.txt": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "spine/verification/m8pn/return3-install.txt": "Return 3 verification of the wheel pair and timing correction.",
+    "spine/verification/m8pn/return4-install.txt": "Return 4 installed-wheel and regression verification.",
     "spine/verification/m8td/FL-195.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "spine/verification/m8td/FL-196.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "spine/verification/m8td/SHA256SUMS": "Inherited from the parent stack. M8PN has no change to this path.",
