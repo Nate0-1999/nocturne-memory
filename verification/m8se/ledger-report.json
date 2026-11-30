@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "5b27635b855c790e50aca663d5b82e4132ce1ec4"
+      "head": "6677e9298e3099574b8b3d61ffadfbcd3c133010"
     }
   ],
   "unmapped": {
@@ -38,7 +38,8 @@
     "spine/verification/m8ts/SHA256SUMS": "This path changed in a parent and M8SE made no changes after the parent merge.",
     "spine/verification/m8ts/ledger-report.json": "This path changed in a parent and M8SE made no changes after the parent merge.",
     "spine/verification/m8ts/rules-control.txt": "This path changed in a parent and M8SE made no changes after the parent merge.",
-    "spine/verification/m8se/return-1/installed-hashes.json": "M8SE verification evidence, executable walk or coverage declaration."
+    "spine/verification/m8se/return-1/installed-hashes.json": "M8SE verification evidence, executable walk or coverage declaration.",
+    "spine/verification/m8se/return-2/installed-hashes.json": "M8SE Return 2 installed verification evidence."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
