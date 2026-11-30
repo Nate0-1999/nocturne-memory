@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "4ea9b8d89d67327f3e6d25e07efd18c41ae76b19"
+      "head": "12b64ffcf58ae876ec8490712c51c00f82045a32"
     }
   ],
   "unmapped": {
@@ -22,6 +22,7 @@
     "spine/verification/m8pn/FL-196.png": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "spine/verification/m8pn/SHA256SUMS": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "spine/verification/m8pn/ledger-report.json": "Installed M8PN verification, walk driver, coverage report or checksum.",
+    "spine/verification/m8pn/neon-install.txt": "Verification of the paired Memory wheel.",
     "spine/verification/m8pn/return2-install.txt": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "spine/verification/m8pn/return3-install.txt": "Return 3 verification of the wheel pair and timing correction.",
     "spine/verification/m8pn/return4-install.txt": "Return 4 installed-wheel and regression verification.",
