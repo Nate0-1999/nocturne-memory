@@ -2428,6 +2428,38 @@
       "MemoryArchive": {
         "additionalProperties": false,
         "properties": {
+          "curator_actions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Curator Actions",
+            "type": "array"
+          },
+          "curator_findings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Curator Findings",
+            "type": "array"
+          },
+          "curator_runs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Curator Runs",
+            "type": "array"
+          },
+          "curator_verdicts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Curator Verdicts",
+            "type": "array"
+          },
           "decisions": {
             "items": {
               "additionalProperties": true,
