@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "3e9a31e326f11c3e0896eed3a03afae70cc37b0b"
+      "head": "4cfed57700b531cdf06a14062cf5bfdbbf5d8181"
     }
   ],
   "unmapped": {
@@ -20,16 +20,16 @@
     "spine/verification/m8jc/SHA256SUMS": "Inherited from the required M8JC parent branch.",
     "spine/verification/m8jc/ledger-report.json": "Inherited from the required M8JC parent branch.",
     "spine/verification/m8xb/FL-162.png": "M8XB evidence or its checksums.",
-    "spine/verification/m8xb/FL-183.png": "M8XB evidence or its checksums.",
-    "spine/verification/m8xb/FL-207.png": "M8XB evidence or its checksums.",
-    "spine/verification/m8xb/ledger-report.json": "M8XB evidence or its checksums.",
-    "spine/verification/m8xb/SHA256SUMS": "M8XB evidence or its checksums.",
     "spine/verification/m8xb/FL-164.png": "M8XB evidence or its checksums.",
-    "spine/verification/m8xb/FL-182.png": "M8XB evidence or its checksums.",
-    "spine/verification/m8xb/FL-185.png": "M8XB evidence or its checksums.",
     "spine/verification/m8xb/FL-167.png": "M8XB evidence or its checksums.",
+    "spine/verification/m8xb/FL-169.png": "M8XB evidence or its checksums.",
     "spine/verification/m8xb/FL-172.png": "M8XB evidence or its checksums.",
-    "spine/verification/m8xb/FL-169.png": "M8XB evidence or its checksums."
+    "spine/verification/m8xb/FL-182.png": "M8XB evidence or its checksums.",
+    "spine/verification/m8xb/FL-183.png": "M8XB evidence or its checksums.",
+    "spine/verification/m8xb/FL-185.png": "M8XB evidence or its checksums.",
+    "spine/verification/m8xb/FL-207.png": "M8XB evidence or its checksums.",
+    "spine/verification/m8xb/SHA256SUMS": "M8XB evidence or its checksums.",
+    "spine/verification/m8xb/ledger-report.json": "M8XB evidence or its checksums."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -49,7 +49,7 @@
       "verdict": "PASS",
       "screenshot": "FL-172.png",
       "flag": "",
-      "observed": "Installed export, import into a second freshly migrated PostgreSQL database and re-export retained all nine collections exactly. The imported proposal accepted feedback. The image renders the CLI transcript. See Garden walk/archive-cli.json."
+      "observed": "Return 1: the installed export counted one omitted damaged card. Four memories and the healthy card imported into a second fresh database. That card accepted feedback and a deny decision. The picture renders the CLI transcript."
     },
     "FL-162": {
       "label": "Easy onboarding from a single splash repo, needing only two secrets: a GCP credential and an OpenRouter key.",
