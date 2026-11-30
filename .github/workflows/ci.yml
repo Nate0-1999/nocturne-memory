@@ -29,7 +29,9 @@ jobs:
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           base="$BEFORE"
-          if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base=$(git merge-base "$base" HEAD)
+          elif [[ "$base" == 0000000000000000000000000000000000000000 ]]; then
             base=$(git merge-base origin/main HEAD)
           fi
           GITHUB_REF_TYPE=branch GITHUB_REF_NAME="$BRANCH" python bin/ledger ci --repo spine "$base..HEAD"
