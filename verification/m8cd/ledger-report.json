@@ -7,17 +7,17 @@
     {
       "repo": "spine",
       "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "32944daa619e491b24c8aa6403092493d35fd3e4"
+      "head": "2a318dabf70db72b5b9cac80d571533a45006c67"
     }
   ],
   "unmapped": {
     "spine/.github/workflows/release.yml": "Build, release or verification machinery only. The changed file is covered by the workflow inventory and failure tests in report 378.",
     "spine/tests/test_packaging.py": "Build, release or verification machinery only. The changed file is covered by the workflow inventory and failure tests in report 378.",
-    "spine/verification/m8cd/ledger-report.json": "M8CD verification output for this repository. It changes no application feature.",
-    "spine/verification/m8cd/SHA256SUMS": "M8CD verification output for this repository. It changes no application feature.",
-    "spine/verification/m8cd/impacted.json": "M8CD verification output for this repository. It changes no application feature.",
     "spine/verification/m8cd/FL-195.png": "M8CD verification output for this repository. It changes no application feature.",
-    "spine/verification/m8cd/FL-196.png": "M8CD verification output for this repository. It changes no application feature."
+    "spine/verification/m8cd/FL-196.png": "M8CD verification output for this repository. It changes no application feature.",
+    "spine/verification/m8cd/SHA256SUMS": "M8CD verification output for this repository. It changes no application feature.",
+    "spine/verification/m8cd/ledger-report.json": "M8CD verification output for this repository. It changes no application feature.",
+    "spine/verification/m8cd/impacted.json": "M8CD verification output for this repository. It changes no application feature."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
