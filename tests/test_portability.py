@@ -3,6 +3,7 @@
 import json
 from uuid import uuid4
 
+import pytest
 from conftest import basis_vector
 
 from spine.ids import mint_ulid
@@ -117,8 +118,14 @@ async def test_an_archive_from_before_the_folder_list_still_imports(
     assert [row["origin_locations"] for row in restored["memories"]] == [[], [], []]
 
 
+@pytest.mark.parametrize("damage", [None, "finding", "verdict"])
 async def test_curator_feedback_survives_export_to_a_fresh_palace(
-    migrated_database_url, memory_client, memory_app, embedding_provider, memory_session_factory
+    migrated_database_url,
+    memory_client,
+    memory_app,
+    embedding_provider,
+    memory_session_factory,
+    damage,
 ):
     """A-071 / SD-074: moving a memory must preserve its actionable curator proposal."""
     import asyncio
@@ -126,6 +133,7 @@ async def test_curator_feedback_survives_export_to_a_fresh_palace(
     import asyncpg
     from conftest import TOKEN
     from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import text
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from test_curation import _install_fixture_curator, _seed_mess
 
@@ -143,7 +151,41 @@ async def test_curator_feedback_survives_export_to_a_fresh_palace(
     note = {"feedback": "Keep the closing hour.", "actor_class": "human", "machine_id": "fixture"}
     prior = await memory_client.post(feedback, json=note)
     assert prior.status_code == 200, prior.text
-    archive = (await memory_client.get("/v1/memories/export", params=owner)).json()
+    sibling = next(other for other in cards if other["item_uid"] != card["item_uid"])
+    decision = {
+        "decision": "deny",
+        "approval_mode": "explicit",
+        "actor_class": "human",
+        "machine_id": "fixture",
+    }
+    if damage:
+        decided = await memory_client.post(
+            f"/v1/approval-queue/{sibling['item_uid']}/decisions", json=decision
+        )
+        assert decided.status_code == 200, decided.text
+        async with memory_session_factory() as session, session.begin():
+            params = {"missing": mint_ulid(), "item": sibling["item_uid"]}
+            if damage == "verdict":
+                await session.execute(
+                    text("""
+                    INSERT INTO curator_finding
+                        (finding_uid, run_uid, ordinal, kind, memory_ids, evidence, fingerprint)
+                    SELECT :missing, f.run_uid, 100, f.kind, f.memory_ids, f.evidence, f.fingerprint
+                    FROM curator_finding f JOIN approval_queue_item q
+                        ON q.curator_finding_uid=f.finding_uid
+                    WHERE q.item_uid=:item
+                """),
+                    params,
+                )
+            await session.execute(
+                text(
+                    "UPDATE approval_queue_item SET curator_finding_uid=:missing "
+                    "WHERE item_uid=:item"
+                ),
+                params,
+            )
+    exported = await memory_client.get("/v1/memories/export", params=owner)
+    archive = exported.json()
 
     db = await asyncpg.connect(migrated_database_url.replace("+asyncpg", ""))
     name = f"archive_{uuid4().hex}"
@@ -167,6 +209,11 @@ async def test_curator_feedback_survives_export_to_a_fresh_palace(
             assert refused.status_code == 409
             imported = await destination.post("/v1/memories/import", params=owner, json=archive)
             assert imported.status_code == 200, imported.text
+            if damage:
+                assert exported.headers["X-Nocturne-Omitted-Curator-Cards"] == "1"
+                assert sibling["item_uid"] not in {
+                    row["item_uid"] for row in archive["queue"] + archive["decisions"]
+                }
             cards = (await destination.get("/v1/approval-queue", params=owner)).json()["cards"]
             assert card["item_uid"] in {row["item_uid"] for row in cards}
             response = await destination.post(feedback, json=note)
@@ -174,6 +221,10 @@ async def test_curator_feedback_survives_export_to_a_fresh_palace(
             restored = (await destination.get("/v1/memories/export", params=owner)).json()
             ids = {row["action_uid"] for row in restored["curator_actions"]}
             assert {prior.json()["feedback_uid"], response.json()["feedback_uid"]} <= ids
+            decided = await destination.post(
+                f"/v1/approval-queue/{card['item_uid']}/decisions", json=decision
+            )
+            assert decided.status_code == 200, decided.text
     finally:
         await engine.dispose()
         await db.execute(f'DROP DATABASE IF EXISTS "{name}"')
