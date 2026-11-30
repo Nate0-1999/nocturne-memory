@@ -1,3 +1,3 @@
 """Spine service package."""
 
-__version__ = "0.1.141"
+__version__ = "0.1.143"

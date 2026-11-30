@@ -115,3 +115,66 @@ async def test_an_archive_from_before_the_folder_list_still_imports(
         await memory_client.get("/v1/memories/export", params={"principal_id": "restored"})
     ).json()
     assert [row["origin_locations"] for row in restored["memories"]] == [[], [], []]
+
+
+async def test_curator_feedback_survives_export_to_a_fresh_palace(
+    migrated_database_url, memory_client, memory_app, embedding_provider, memory_session_factory
+):
+    """A-071 / SD-074: moving a memory must preserve its actionable curator proposal."""
+    import asyncio
+
+    import asyncpg
+    from conftest import TOKEN
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from test_curation import _install_fixture_curator, _seed_mess
+
+    from spine.config import Settings
+    from spine.db.migrate import upgrade_head
+    from spine.main import create_app
+
+    owner = {"principal_id": "fixture-owner"}
+    await _seed_mess(memory_client, embedding_provider, memory_session_factory)
+    curator = _install_fixture_curator(memory_app, memory_session_factory)
+    await curator.run("fixture-owner", machine_id="fixture", trigger="manual")
+    cards = (await memory_client.get("/v1/approval-queue", params=owner)).json()["cards"]
+    card = next(card for card in cards if card["verdict"] == "merge")
+    feedback = f"/v1/approval-queue/{card['item_uid']}/feedback"
+    note = {"feedback": "Keep the closing hour.", "actor_class": "human", "machine_id": "fixture"}
+    prior = await memory_client.post(feedback, json=note)
+    assert prior.status_code == 200, prior.text
+    archive = (await memory_client.get("/v1/memories/export", params=owner)).json()
+
+    db = await asyncpg.connect(migrated_database_url.replace("+asyncpg", ""))
+    name = f"archive_{uuid4().hex}"
+    url = migrated_database_url.rsplit("/", 1)[0] + "/" + name
+    engine = create_async_engine(url)
+    try:
+        await db.execute(f'CREATE DATABASE "{name}"')
+        await asyncio.to_thread(upgrade_head, url)
+        app = create_app(
+            Settings(database_url=url, token=TOKEN),
+            session_factory=async_sessionmaker(engine),
+            embedding_provider=embedding_provider,
+        )
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        ) as destination:
+            incomplete = {**archive, "curator_verdicts": []}
+            refused = await destination.post("/v1/memories/import", params=owner, json=incomplete)
+            assert refused.status_code == 409
+            imported = await destination.post("/v1/memories/import", params=owner, json=archive)
+            assert imported.status_code == 200, imported.text
+            cards = (await destination.get("/v1/approval-queue", params=owner)).json()["cards"]
+            assert card["item_uid"] in {row["item_uid"] for row in cards}
+            response = await destination.post(feedback, json=note)
+            assert response.status_code == 200, response.text
+            restored = (await destination.get("/v1/memories/export", params=owner)).json()
+            ids = {row["action_uid"] for row in restored["curator_actions"]}
+            assert {prior.json()["feedback_uid"], response.json()["feedback_uid"]} <= ids
+    finally:
+        await engine.dispose()
+        await db.execute(f'DROP DATABASE IF EXISTS "{name}"')
+        await db.close()
