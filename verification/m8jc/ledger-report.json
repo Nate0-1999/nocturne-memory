@@ -6,14 +6,11 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "9e8d8cf45d14d1642b9341d87e0ccc4e68a996d7"
+      "base": "dc14f3752c3f0df5fae6eded1fed5e50e19778b3",
+      "head": "fdbfa04dbebae3e67be02c3a04aa0b4f25be766e"
     }
   ],
   "unmapped": {
-    "spine/openapi.json": "Paired distribution version in the published API.",
-    "spine/src/spine/__init__.py": "Paired distribution version.",
-    "spine/tests/test_packaging.py": "Paired installed-metadata assertion.",
     "spine/verification/m8jc/SHA256SUMS": "M8JC verification evidence or its checksum.",
     "spine/verification/m8jc/ledger-report.json": "M8JC verification evidence or its checksum."
   },
