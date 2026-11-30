@@ -6,16 +6,13 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "58d14cf12cdf9598253dbabe0621a3b96d99e610"
+      "base": "dd00eafa37c5809add1f8d0bc52701e84b1987a2",
+      "head": "f3e1ec175ba162be625958be0fb07237bc718a80"
     }
   ],
   "unmapped": {
-    "spine/openapi.json": "Paired distribution version in the published API.",
-    "spine/src/spine/__init__.py": "Paired distribution version.",
-    "spine/tests/test_packaging.py": "Paired installed-metadata assertion.",
-    "spine/verification/m8so/ledger-report.json": "M8SO verification evidence or its checksum.",
-    "spine/verification/m8so/SHA256SUMS": "M8SO verification evidence or its checksum."
+    "spine/verification/m8so/SHA256SUMS": "M8SO verification evidence or its checksum.",
+    "spine/verification/m8so/ledger-report.json": "M8SO verification evidence or its checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {},
