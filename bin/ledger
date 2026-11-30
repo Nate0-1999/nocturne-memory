@@ -148,6 +148,11 @@ def resolve_diff(value, repo_name=None):
     return found[0]
 
 
+def changed_paths(repo, base, head):
+    # No rename collapsing: both the removed and added paths affect consumers.
+    return git(repo, "diff", "--name-only", "--no-renames", "-z", base, head, "--").split("\0")
+
+
 def impact(data, diffs, paths=()):
     changed = set(paths)
     if any(
@@ -159,17 +164,7 @@ def impact(data, diffs, paths=()):
         )
     for diff in diffs:
         changed.update(diff.get("packet_paths", []))
-        # No rename collapsing: both the removed and added paths affect consumers.
-        paths = git(
-            repository(diff["repo"]),
-            "diff",
-            "--name-only",
-            "--no-renames",
-            "-z",
-            diff["base"],
-            diff["head"],
-            "--",
-        ).split("\0")
+        paths = changed_paths(repository(diff["repo"]), diff["base"], diff["head"])
         changed.update(f"{diff['repo']}/{path}" for path in paths if path)
     affected = {
         row["id"]: sorted(
@@ -649,22 +644,29 @@ def bell(data, diff, ci=False):
     for packet, handoff in packets.items():
         checked = diff
         if ci:
-            # M3IB: an empty final DONE push still covers earlier packet commits.
-            history = git(
-                repo, "log", "--reverse", "--format=%H\t%s", diff["head"]
-            ).splitlines()
-            paths = set()
-            for line in history:
-                commit, subject = line.split("\t", 1)
-                if subject.upper().startswith(packet.upper() + ":"):
-                    paths.update(
-                        f"{diff['repo']}/{path}"
-                        for path in authored_paths(repo, commit)
-                    )
-            # Include every packet commit without attributing intervening packets to it.
-            checked = dict(diff, packet_paths=sorted(paths))
+            checked = dict(diff)
             if draft:
                 checked["base"] = git(repo, "merge-base", "origin/main", diff["head"]).strip()
+            # impact already checks the complete endpoint diff. Only a partial push
+            # needs earlier packet work restored to its coverage (M3IB / F079).
+            in_range = set(git(repo, "rev-list", f"{checked['base']}..{diff['head']}").splitlines())
+            history = git(
+                repo, "log", "--reverse", "--topo-order", "--format=%H\t%P\t%s", diff["head"]
+            ).splitlines()
+            paths = set()
+            packet_base = None
+            for line in history:
+                commit, parents, subject = line.split("\t", 2)
+                if commit not in in_range and subject.upper().startswith(packet.upper() + ":"):
+                    if packet_base is None:
+                        packet_base = parents.split()[0] if parents else git(
+                            repo, "hash-object", "-t", "tree", os.devnull
+                        ).strip()
+                    paths.update(authored_paths(repo, commit))
+            if paths:
+                # Carry only this packet's earlier paths that still differ from its starting tree.
+                paths.intersection_update(changed_paths(repo, packet_base, diff["head"]))
+                checked["packet_paths"] = sorted(f"{diff['repo']}/{path}" for path in paths)
         result = impact(data, [checked])
         result["labels"] = {
             r["id"]: r["label"]
