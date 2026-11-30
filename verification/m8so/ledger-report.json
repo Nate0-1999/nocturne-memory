@@ -12,10 +12,7 @@
   ],
   "unmapped": {
     "spine/verification/m8so/SHA256SUMS": "M8SO verification evidence or its checksum.",
-    "spine/verification/m8so/ledger-report.json": "M8SO verification evidence or its checksum.",
-    "spine/src/spine/__init__.py": "Version location moved under the old pairing rule, then returned to main's baseline; no net change.",
-    "spine/openapi.json": "Version field moved under the old pairing rule, then returned to main's baseline; no net change.",
-    "spine/tests/test_packaging.py": "Version literal moved under the old pairing rule; the test is main's again."
+    "spine/verification/m8so/ledger-report.json": "M8SO verification evidence or its checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {},
