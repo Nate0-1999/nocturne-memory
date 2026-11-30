@@ -6,19 +6,15 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
-      "head": "4cfed57700b531cdf06a14062cf5bfdbbf5d8181"
+      "base": "515213d85feb1235a271f45df399eed8396a5061",
+      "head": "2fc0af682f8f7ade10768579505dd26e60df57f8"
     }
   ],
   "unmapped": {
     "spine/api_contract_fingerprints.json": "Records the archive schema contract fingerprint.",
     "spine/openapi.json": "Generated from the versioned portable archive contract.",
-    "spine/src/spine/__init__.py": "Paired package version.",
     "spine/tests/test_jobs.py": "Database proof of immutable finish acknowledgement.",
-    "spine/tests/test_packaging.py": "Pins the actual installed release metadata.",
     "spine/tests/test_portability.py": "Second-database round trip and feedback regression.",
-    "spine/verification/m8jc/SHA256SUMS": "Inherited from the required M8JC parent branch.",
-    "spine/verification/m8jc/ledger-report.json": "Inherited from the required M8JC parent branch.",
     "spine/verification/m8xb/FL-162.png": "M8XB evidence or its checksums.",
     "spine/verification/m8xb/FL-164.png": "M8XB evidence or its checksums.",
     "spine/verification/m8xb/FL-167.png": "M8XB evidence or its checksums.",
