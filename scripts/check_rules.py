@@ -99,9 +99,11 @@ def terms(root: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--freeze-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--freeze-only", action="store_true")
+    mode.add_argument("--content-only", action="store_true")
     args = parser.parse_args()
-    errors = freeze(args.root)
+    errors = [] if args.content_only else freeze(args.root)
     if not args.freeze_only:
         errors += decisions((args.root / "DECISIONS.md").read_text()) + terms(args.root)
     for error in errors:
