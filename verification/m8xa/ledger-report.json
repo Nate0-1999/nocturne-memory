@@ -6,7 +6,7 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "40724bc2d79ede1a7b25b23955421cd84fdfd439",
+      "base": "9917344286771efcbe5ecd49a36a50b60a575c93",
       "head": "5e0ad6710afbf63e15b6063e7b0f83b6d002751a"
     }
   ],
@@ -14,8 +14,10 @@
     "spine/openapi.json": "Memory API metadata version.",
     "spine/src/spine/__init__.py": "Memory distribution version.",
     "spine/tests/test_packaging.py": "Installed distribution version assertion.",
-    "spine/verification/m8xa/SHA256SUMS": "Packet verification evidence or its checksum.",
-    "spine/verification/m8xa/ledger-report.json": "Packet verification evidence or its checksum."
+    "spine/verification/m8jc/SHA256SUMS": "Inherited unchanged from the M8JC parent; included in the hosted comparison with main.",
+    "spine/verification/m8jc/ledger-report.json": "Inherited unchanged from the M8JC parent; included in the hosted comparison with main.",
+    "spine/verification/m8xa/ledger-report.json": "Packet verification evidence or its checksum.",
+    "spine/verification/m8xa/SHA256SUMS": "Packet verification evidence or its checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {},
