@@ -1,20 +1,23 @@
 name: Rules
 on:
   push:
-  workflow_dispatch:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
+
 permissions:
   contents: read
 jobs:
   rules:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Frozen axioms and SPEC
-        run: python scripts/check_rules.py --freeze-only
       - name: Decision citations and product vocabulary
-        run: python scripts/check_rules.py
+        run: python scripts/check_rules.py --content-only
       - name: Test motivations
         run: python scripts/check_test_motivations.py

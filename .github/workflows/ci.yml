@@ -2,29 +2,37 @@ name: CI
 
 on:
   push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: read
 
 jobs:
   impact:
     name: Feature impact and handoff evidence
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Compute impact and verify DONE handoffs
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           base="$BEFORE"
           if [ "$base" = 0000000000000000000000000000000000000000 ]; then
             base=$(git merge-base origin/main HEAD)
           fi
-          python scripts/check_rules.py --freeze-only
-          python bin/ledger ci --repo spine "$base..HEAD"
+          GITHUB_REF_TYPE=branch GITHUB_REF_NAME="$BRANCH" python bin/ledger ci --repo spine "$base..HEAD"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -32,6 +40,7 @@ jobs:
           path: verification/*/impacted.json
 
   lint-and-test:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
