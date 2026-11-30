@@ -7,14 +7,14 @@
     {
       "repo": "spine",
       "base": "dd00eafa37c5809add1f8d0bc52701e84b1987a2",
-      "head": "a95f05914128a395f5d964047dad8c4734433ae8"
+      "head": "8d948dc1cf1afe79c81c1b993555b39d47be3a22"
     }
   ],
   "unmapped": {
-    "spine/verification/m8ce/ledger-report.json": "M8CE coverage record, impact output, or hashed evidence of the real ledger and freeze checks.",
-    "spine/verification/m8ce/SHA256SUMS": "M8CE coverage record, impact output, or hashed evidence of the real ledger and freeze checks.",
     "spine/verification/m8ce/FL-195.png": "M8CE coverage record, impact output, or hashed evidence of the real ledger and freeze checks.",
     "spine/verification/m8ce/FL-196.png": "M8CE coverage record, impact output, or hashed evidence of the real ledger and freeze checks.",
+    "spine/verification/m8ce/SHA256SUMS": "M8CE coverage record, impact output, or hashed evidence of the real ledger and freeze checks.",
+    "spine/verification/m8ce/ledger-report.json": "M8CE coverage record, impact output, or hashed evidence of the real ledger and freeze checks.",
     "spine/verification/m8ce/impacted.json": "M8CE coverage record, impact output, or hashed evidence of the real ledger and freeze checks."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
@@ -26,7 +26,7 @@
       "verdict": "PASS",
       "screenshot": "FL-195.png",
       "flag": "",
-      "observed": "The restored-pin regression, empty-DONE check and independent omission refusal passed. On M8JC the original Harness evidence passed CI and verify with exactly 22 rows."
+      "observed": "The restored and advanced pins, interleaved reverts, landed packet prefix, empty diff and independent omission tests passed. CI and verify accepted the original M8JC and M8SO records across all six pushed heads."
     },
     "FL-196": {
       "label": "The rules machine checks citations, frozen law, product vocabulary, seed states and packet precedents.",
@@ -35,7 +35,7 @@
       "verdict": "PASS",
       "screenshot": "FL-196.png",
       "flag": "",
-      "observed": "Changed frozen bytes, lineage drift and missing guard citations were refused in four fresh rule fixtures. The real paired M8CE export passed the strict check."
+      "observed": "The nine Garden rules tests passed, including refusals for changed frozen bytes, divergent lineage and missing citations. Strict freeze passed against both current product exports."
     }
   },
   "not_run": {
