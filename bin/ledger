@@ -150,7 +150,7 @@ def resolve_diff(value, repo_name=None):
 
 def changed_paths(repo, base, head):
     # No rename collapsing: both the removed and added paths affect consumers.
-    return git(repo, "diff", "--name-only", "--no-renames", "-z", base, head, "--").split("\0")
+    return git(repo, "diff", "--name-only", "--no-renames", "-z", base, head, "--").split("\0")[:-1]
 
 
 def impact(data, diffs, paths=()):
@@ -163,9 +163,8 @@ def impact(data, diffs, paths=()):
             "paths must be workspace-relative: garden/, harness/ or spine/"
         )
     for diff in diffs:
-        changed.update(diff.get("packet_paths", []))
         paths = changed_paths(repository(diff["repo"]), diff["base"], diff["head"])
-        changed.update(f"{diff['repo']}/{path}" for path in paths if path)
+        changed.update(f"{diff['repo']}/{path}" for path in paths)
     affected = {
         row["id"]: sorted(
             path
@@ -302,26 +301,6 @@ def main_merge_base(repo, commit, parents):
     ):
         raise ValueError("merge needs fresh evidence")
     return git(repo, "merge-tree", "--write-tree", *parents).splitlines()[0]
-
-
-def authored_paths(repo, commit):
-    parents = git(repo, "show", "-s", "--format=%P", commit).split()
-    base = parents[0] if parents else None
-    if len(parents) > 1:
-        try:
-            base = main_merge_base(repo, commit, parents)
-        except subprocess.CalledProcessError as exc:
-            # Git still emits the merged tree when it contains conflict markers.
-            # Comparing that tree keeps the resolutions without claiming clean imports.
-            tree = (exc.output or b"").decode().splitlines()
-            if tree and re.fullmatch(r"[0-9a-f]{40,64}", tree[0]):
-                base = tree[0]
-        except ValueError:
-            pass  # A feature merge keeps its complete first-parent diff.
-    return [p for p in git(
-        repo, "diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z",
-        *([base] if base else []), commit,
-    ).split("\0") if p]
 
 
 def mapped_drift(repo, head, surfaces):
@@ -642,32 +621,7 @@ def bell(data, diff, ci=False):
         packets["unassigned"] = False
     failures = []
     for packet, handoff in packets.items():
-        checked = diff
-        if ci:
-            checked = dict(diff)
-            if draft:
-                checked["base"] = git(repo, "merge-base", "origin/main", diff["head"]).strip()
-            # impact already checks the complete endpoint diff. Only a partial push
-            # needs earlier packet work restored to its coverage (M3IB / F079).
-            in_range = set(git(repo, "rev-list", f"{checked['base']}..{diff['head']}").splitlines())
-            history = git(
-                repo, "log", "--reverse", "--topo-order", "--format=%H\t%P\t%s", diff["head"]
-            ).splitlines()
-            paths = set()
-            packet_base = None
-            for line in history:
-                commit, parents, subject = line.split("\t", 2)
-                if commit not in in_range and subject.upper().startswith(packet.upper() + ":"):
-                    if packet_base is None:
-                        packet_base = parents.split()[0] if parents else git(
-                            repo, "hash-object", "-t", "tree", os.devnull
-                        ).strip()
-                    paths.update(authored_paths(repo, commit))
-            if paths:
-                # Carry only this packet's earlier paths that still differ from its starting tree.
-                paths.intersection_update(changed_paths(repo, packet_base, diff["head"]))
-                checked["packet_paths"] = sorted(f"{diff['repo']}/{path}" for path in paths)
-        result = impact(data, [checked])
+        result = impact(data, [diff])
         result["labels"] = {
             r["id"]: r["label"]
             for r in sorted(data["rows"], key=lambda r: not r.get("protected"))
@@ -709,7 +663,7 @@ def bell(data, diff, ci=False):
                         f"{packet}: multiple ledger reports; keep one authoritative evidence folder"
                     )
                 errors, count = verify(
-                    data, evidence_dirs[0] if evidence_dirs else directory, [checked]
+                    data, evidence_dirs[0] if evidence_dirs else directory, [diff]
                 )
             except (
                 OSError,
