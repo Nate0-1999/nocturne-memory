@@ -105,6 +105,14 @@ async def _insert_memory(
                 )
 
 
+async def _assert_addback_preserved_history(session, head):
+    assert head.updated_at == datetime(2026, 1, 1, tzinfo=UTC)
+    revisions = await session.scalars(
+        select(MemoryRevision.rev_uid).where(MemoryRevision.memory_id == head.id)
+    )
+    assert revisions.all() == [_ulid(head.id.int)]
+
+
 async def _insert_event(
     session_factory: async_sessionmaker[AsyncSession],
     *,
@@ -394,6 +402,7 @@ async def test_commit_mixed_gate_decisions_render_frozen_and_return_current_wron
                 await session.scalars(select(MemoryUnit).where(MemoryUnit.id.in_(memory_ids)))
             ).all()
         }
+        await _assert_addback_preserved_history(session, heads[memory_ids[1]])
         system_revisions = (
             await session.scalars(
                 select(MemoryRevision)
@@ -410,7 +419,7 @@ async def test_commit_mixed_gate_decisions_render_frozen_and_return_current_wron
         None,
     ]
     assert (heads[memory_ids[0]].stats["removals"], heads[memory_ids[0]].revision) == (1, 2)
-    assert (heads[memory_ids[1]].stats["injections"], heads[memory_ids[1]].revision) == (1, 2)
+    assert (heads[memory_ids[1]].stats["injections"], heads[memory_ids[1]].revision) == (1, 1)
     assert datetime.fromisoformat(heads[memory_ids[1]].stats["last_injected_at"]) > datetime(
         2026, 1, 2, 3, 4, 5, tzinfo=UTC
     )
@@ -433,7 +442,6 @@ async def test_commit_mixed_gate_decisions_render_frozen_and_return_current_wron
             "machine-gate",
             _ulid(memory_ids[0].int),
         ),
-        memory_ids[1]: ("inject/commit:added_back", "machine-gate", _ulid(memory_ids[1].int)),
         memory_ids[3]: (
             "inject/commit:removed:wrong",
             "machine-gate",
@@ -801,10 +809,11 @@ async def test_commit_validation_and_concurrent_retry_are_atomic(
         ).all()
         injected = await session.get(MemoryUnit, injected_id)
         near = await session.get(MemoryUnit, near_id)
+        await _assert_addback_preserved_history(session, near)
     assert [event.outcome for event in events] == ["removed:not_relevant", "added_back"]
     assert injected is not None and near is not None
     assert (injected.stats["removals"], injected.revision) == (1, 2)
-    assert (near.stats["injections"], near.revision) == (1, 2)
+    assert (near.stats["injections"], near.revision) == (1, 1)
 
 
 async def test_cross_injection_addbacks_serialize_counter_and_last_timestamp(
@@ -889,6 +898,7 @@ async def test_cross_injection_addbacks_serialize_counter_and_last_timestamp(
 
     async with memory_session_factory() as session:
         head = await session.get(MemoryUnit, memory_id)
+        await _assert_addback_preserved_history(session, head)
         events = (
             await session.scalars(
                 select(InjectionEvent)
@@ -900,7 +910,7 @@ async def test_cross_injection_addbacks_serialize_counter_and_last_timestamp(
     assert (head.stats["injections"], head.stats["last_injected_at"], head.revision) == (
         2,
         newer.isoformat(),
-        3,
+        1,
     )
     assert [event.outcome for event in events] == ["added_back", "added_back"]
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -22,7 +22,13 @@ from spine.contracts import (
     RestoredInjection,
     ScoredMemoryCard,
 )
-from spine.db.memory import CasUpdate, MemoryUnitChanges, MemoryUnitSnapshot, cas_update_memory_unit
+from spine.db.memory import (
+    CasUpdate,
+    MemoryUnitChanges,
+    MemoryUnitSnapshot,
+    cas_update_memory_unit,
+    write_injection_stats,
+)
 from spine.db.models import InjectionEvent, MemoryUnit, ScorerConfig, Thread
 from spine.ids import mint_ulid
 from spine.inject.renderer import render_final_block
@@ -249,10 +255,18 @@ class DecisionService:
                     current = snapshots.get(memory_id)
                     if current is None:
                         raise DecisionStateError(f"memory {memory_id} does not exist")
+                    if desired == "added_back":
+                        stats = await write_injection_stats(
+                            session,
+                            memory_id,
+                            _increment_stat(current.stats, "injections"),
+                            commit_ts,
+                        )
+                        snapshots[memory_id] = replace(current, stats=stats)
+                        continue
                     changes = _commit_head_changes(
                         current,
                         desired=desired,
-                        commit_ts=commit_ts,
                         never_rule=never_rules.get(_event_string(item.event, "scorer_version")),
                     )
                     snapshots[memory_id] = await cas_update_memory_unit(
@@ -550,14 +564,8 @@ def _commit_head_changes(
     current: MemoryUnitSnapshot,
     *,
     desired: str,
-    commit_ts: datetime,
     never_rule: _NeverRule | None,
 ) -> MemoryUnitChanges:
-    if desired == "added_back":
-        stats = _increment_stat(current.stats, "injections")
-        stats["last_injected_at"] = commit_ts.isoformat()
-        return MemoryUnitChanges(stats=stats)
-
     stats = _increment_stat(current.stats, "removals")
     if desired != "removed:never":
         return MemoryUnitChanges(stats=stats)

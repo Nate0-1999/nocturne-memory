@@ -1,0 +1,89 @@
+{
+  "before": {
+    "revision": 1,
+    "updated_at": "2026-12-01T04:13:02.884430+00:00",
+    "count": 0,
+    "last": null,
+    "history": [
+      [
+        1,
+        "user",
+        ""
+      ]
+    ]
+  },
+  "prepares": [
+    {
+      "snapshot": "2026-12-01T04:13:03.313270Z",
+      "rendered_body": true,
+      "revision": 1,
+      "updated_at": "2026-12-01T04:13:02.884430+00:00",
+      "count": 1,
+      "last": "2026-12-01T04:13:03.313270+00:00",
+      "history": [
+        [
+          1,
+          "user",
+          ""
+        ]
+      ]
+    },
+    {
+      "snapshot": "2026-12-01T04:13:03.658147Z",
+      "rendered_body": true,
+      "revision": 1,
+      "updated_at": "2026-12-01T04:13:02.884430+00:00",
+      "count": 2,
+      "last": "2026-12-01T04:13:03.658147+00:00",
+      "history": [
+        [
+          1,
+          "user",
+          ""
+        ]
+      ]
+    },
+    {
+      "snapshot": "2026-12-01T04:13:04.123399Z",
+      "rendered_body": true,
+      "revision": 1,
+      "updated_at": "2026-12-01T04:13:02.884430+00:00",
+      "count": 3,
+      "last": "2026-12-01T04:13:04.123399+00:00",
+      "history": [
+        [
+          1,
+          "user",
+          ""
+        ]
+      ]
+    }
+  ],
+  "screen_after_click": "CURATOR PROPOSALS\nCorpus repairs need your consent\n0 waiting\nCurator passes add proposed repairs here.",
+  "decision_state": "approved",
+  "provider": [
+    {
+      "calls": 5,
+      "priced": 5,
+      "usd": "0.000001020000"
+    }
+  ],
+  "after_decision": {
+    "revision": 2,
+    "updated_at": "2026-12-01T04:13:38.124285+00:00",
+    "count": 3,
+    "last": "2026-12-01T04:13:04.123399+00:00",
+    "history": [
+      [
+        1,
+        "user",
+        ""
+      ],
+      [
+        2,
+        "maintenance",
+        "curation/01M8QWWQ1YSFAVY4BV9J144PBQ/keyword-repair"
+      ]
+    ]
+  }
+}
