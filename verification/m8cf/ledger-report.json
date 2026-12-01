@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "cae0be77a15621f79dda9fc6fb96a3fbd6cec58c",
-      "head": "2f81b5721f27176f54abdfda0b74421e80cca36b"
+      "head": "ad7dc612179e3219242b761d1385519bb237e0fc"
     }
   ],
   "unmapped": {
@@ -26,7 +26,7 @@
       "verdict": "PASS",
       "screenshot": "FL-195.png",
       "flag": "",
-      "observed": "Both coverage commands passed all 24 M8IC replay cases. Omitting M8PA from the combined record made both refuse. The joined, later handoff, combined record and existing missing evidence tests passed."
+      "observed": "On the migrated M8IC records the live verifier accepted Harness and Garden with 3 walked and 107 outside, and refused Memory with 0 walked and 5 outside. CI and verify agreed in all four branch/merge modes."
     },
     "FL-196": {
       "label": "The rules machine checks citations, frozen law, product vocabulary, seed states and packet precedents.",
@@ -35,7 +35,7 @@
       "verdict": "PASS",
       "screenshot": "FL-196.png",
       "flag": "",
-      "observed": "The nine rule fixtures passed, including refusals for altered frozen bytes, lineage and guard citations. Strict freeze passed with both products carrying the committed M8CF checker."
+      "observed": "The real freeze and guard-citation fixtures rejected altered inputs. The strict cut check passed against both freshly exported product tools."
     }
   },
   "not_run": {
