@@ -6,8 +6,8 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "17a6b629730f5f24cf95d001669b284c869d16de",
-      "head": "a34cd0ab0c3b619e34c404fe4f355b3a3cc1a5cd"
+      "base": "aba772c303a0c87874bab9255c8397fdfed84fe9",
+      "head": "798c667d524b62d7ed78bfbe2585b14b3b39351c"
     }
   ],
   "unmapped": {
