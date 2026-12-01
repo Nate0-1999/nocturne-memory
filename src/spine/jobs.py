@@ -3,7 +3,8 @@
 A-084: a recipe may declare the walls it crosses unattended and carry its bundle record.
 """
 
-from datetime import UTC, datetime
+import json
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -44,6 +45,7 @@ class WorkflowDefinition(BaseModel):
     memory_scope: Literal["workspace", "none"] = "workspace"
     budget_usd: Decimal = Field(gt=0)
     exit_condition: str = Field(min_length=1)
+    request_timeout_seconds: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
     cron: str | None = None
     trigger: Literal["file", "queue", "palace"] | None = None
     trigger_path: str | None = None
@@ -78,6 +80,8 @@ class WorkflowDefinition(BaseModel):
 
     @model_validator(mode="after")
     def schedule_shape(self):
+        if self.request_timeout_seconds and (self.cron or self.trigger):
+            raise ValueError("A request workflow starts when its input arrives.")
         if self.cron and self.trigger:
             raise ValueError("Choose a cron line or an event trigger.")
         if (self.trigger == "file") != bool(self.trigger_path):
@@ -103,6 +107,7 @@ class ClaimJob(BaseModel):
     expected_revision: int
     trigger_cursor: str | None = None
     manual: bool = False
+    request_text: str | None = Field(default=None, min_length=1)
 
 
 class FinishJob(BaseModel):
@@ -232,13 +237,45 @@ class JobService:
             )
             if job is None:
                 raise HTTPException(404, "Workflow not found.")
+            definition = WorkflowDefinition.model_validate(job["definition"])
+            request = None
+            if body.request_text is not None:
+                previous = (
+                    (
+                        await session.execute(
+                            text("""
+                    SELECT * FROM workflow_run WHERE job_id=:id AND trigger_key=:key
+                """),
+                            {"id": job_id, "key": body.trigger_key},
+                        )
+                    )
+                    .mappings()
+                    .first()
+                )
+                if previous:
+                    if (previous["request"] or {}).get("input") != body.request_text:
+                        raise HTTPException(409, "This request key already has different input.")
+                    return dict(previous)
+                if not body.manual or not job["enabled"] or not definition.request_timeout_seconds:
+                    raise HTTPException(409, "This workflow is not accepting requests.")
+                received = datetime.now(UTC)
+                request = {
+                    "input": body.request_text,
+                    "sender": body.principal_id,
+                    "revision": job["revision"],
+                    "received": received.isoformat(),
+                    "deadline": (
+                        received + timedelta(seconds=definition.request_timeout_seconds)
+                    ).isoformat(),
+                }
+            elif definition.request_timeout_seconds:
+                raise HTTPException(409, "Submit the input for this workflow.")
             running = await session.scalar(
                 text("SELECT count(*) FROM workflow_run WHERE job_id=:id AND state='running'"),
                 {"id": job_id},
             )
             if running or job["revision"] != body.expected_revision:
                 raise HTTPException(409, "Workflow is already running or changed. Refresh it.")
-            definition = WorkflowDefinition.model_validate(job["definition"])
             now = datetime.now(UTC)
             if not body.manual:
                 if not job["enabled"]:
@@ -258,8 +295,9 @@ class JobService:
                 (
                     await session.execute(
                         text("""
-                INSERT INTO workflow_run(run_id,job_id,thread_id,trigger_key,definition,state)
-                VALUES (:r,:j,:t,:k,CAST(:d AS jsonb),'running')
+                INSERT INTO workflow_run
+                    (run_id,job_id,thread_id,trigger_key,definition,state,request)
+                VALUES (:r,:j,:t,:k,CAST(:d AS jsonb),'running',CAST(:request AS jsonb))
                 ON CONFLICT DO NOTHING RETURNING *
             """),
                         {
@@ -268,6 +306,7 @@ class JobService:
                             "t": body.thread_id,
                             "k": body.trigger_key,
                             "d": definition.model_dump_json(),
+                            "request": json.dumps(request) if request else None,
                         },
                     )
                 )

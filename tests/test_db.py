@@ -188,7 +188,7 @@ async def test_models_match_authoritative_c2_schema(
             "enabled", "next_run_at", "trigger_cursor", "created_at",
         ),
         "workflow_run": (
-            "run_id", "job_id", "thread_id", "trigger_key", "definition", "state",
+            "run_id", "job_id", "thread_id", "trigger_key", "request", "definition", "state",
             "verdict", "started_at", "finished_at",
         ),
         "curator_progress": (
@@ -493,7 +493,7 @@ async def test_models_match_authoritative_c2_schema(
     assert nullable == {
         "extraction_receipt": set(),
         "workflow_job": {"next_run_at", "trigger_cursor"},
-        "workflow_run": {"verdict", "finished_at"},
+        "workflow_run": {"verdict", "finished_at", "request"},
         "curator_progress": {"finding_uid", "action"},
         "creation_outcome": set(),
         "memory_unit": {
@@ -626,6 +626,7 @@ async def test_models_match_authoritative_c2_schema(
         "workflow_run.job_id": "TEXT",
         "workflow_run.thread_id": "UUID",
         "workflow_run.trigger_key": "TEXT",
+        "workflow_run.request": "JSONB",
         "workflow_run.definition": "JSONB",
         "workflow_run.state": "TEXT",
         "workflow_run.verdict": "TEXT",
