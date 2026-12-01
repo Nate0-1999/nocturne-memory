@@ -6,11 +6,12 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "aba772c303a0c87874bab9255c8397fdfed84fe9",
-      "head": "798c667d524b62d7ed78bfbe2585b14b3b39351c"
+      "base": "cae0be77a15621f79dda9fc6fb96a3fbd6cec58c",
+      "head": "2f997bb305bc7ec214dd009f760f2b9e49e0b576"
     }
   ],
   "unmapped": {
+    "spine/tests/test_projection_revisions.py": "Database regressions for graph and spend validation, isolation, scope and rate windows.",
     "spine/verification/m8qi/FL-021.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "spine/verification/m8qi/FL-032.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "spine/verification/m8qi/FL-054.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
