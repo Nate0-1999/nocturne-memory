@@ -168,71 +168,82 @@ class M2KService:
         self._share_tuning_minimum = 100
         self._retrain_signal_stride = retrain_signal_stride
 
-    async def graph_revision(self, query: MemoryGraphQuery) -> str:
-        # Heads are mutable, revisions and edges append-only. Read row versions and keys,
-        # without fetching a vector or comparing a pair. Include independently written edges.
-        async with self._session_factory() as session:
-            row = (
-                await session.execute(
-                    text("""
-                WITH heads AS MATERIALIZED (
-                    SELECT id, xmin::text AS version FROM memory_unit
-                    WHERE principal_id = :principal AND status NOT IN ('candidate','staged')
-                      AND (CAST(:ids AS uuid[]) IS NULL OR id = ANY(CAST(:ids AS uuid[])))
-                )
-                SELECT (SELECT bit_xor(hashtextextended(id::text || version, 0)) FROM heads),
-                       (SELECT count(*) FROM memory_revision
-                         WHERE memory_id IN (SELECT id FROM heads)),
-                       (SELECT count(*) FROM memory_edge
-                          WHERE from_memory_id IN (SELECT id FROM heads)
-                            AND to_memory_id IN (SELECT id FROM heads))
-            """),
-                    {"principal": query.principal_id, "ids": query.memory_ids},
-                )
-            ).one()
+    async def graph_revision(self, query: MemoryGraphQuery, session: AsyncSession) -> str:
+        # Hash scoped row identities and MVCC versions, never vectors or revision bodies.
+        row = (
+            await session.execute(
+                text("""
+            WITH heads AS MATERIALIZED (
+                SELECT id, xmin::text AS version FROM memory_unit
+                WHERE principal_id = :principal AND status NOT IN ('candidate','staged')
+                  AND (CAST(:ids AS uuid[]) IS NULL OR id = ANY(CAST(:ids AS uuid[])))
+            )
+            SELECT (SELECT bit_xor(hashtextextended(id::text || version, 0)) FROM heads),
+                   (SELECT bit_xor(hashtextextended(rev_uid || xmin::text, 0))
+                      FROM memory_revision WHERE memory_id IN (SELECT id FROM heads)),
+                   (SELECT bit_xor(hashtextextended(edge_uid || xmin::text, 0))
+                      FROM memory_edge WHERE from_memory_id IN (SELECT id FROM heads)
+                        AND to_memory_id IN (SELECT id FROM heads))
+        """),
+                {"principal": query.principal_id, "ids": query.memory_ids},
+            )
+        ).one()
         return f"{self._graph_edge_sim}:{row[0]}:{row[1]}:{row[2]}"
 
     async def memory_graph(self, query: MemoryGraphQuery) -> MemoryGraphSnapshot:
+        _, _, snapshot = await self.read_graph(query, None)
+        assert snapshot is not None
+        return snapshot
+
+    async def read_graph(
+        self, query: MemoryGraphQuery, known: str | None
+    ) -> tuple[str | None, datetime, MemoryGraphSnapshot | None]:
         async with self._session_factory() as session:
-            async with session.begin():
-                await session.execute(
-                    text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                )
-                as_of = await _transaction_time(session)
-                statement = select(MemoryUnitRow).where(
-                    MemoryUnitRow.principal_id == query.principal_id,
-                    MemoryUnitRow.status.not_in(("candidate", "staged")),
-                )
-                if query.memory_ids is not None:
-                    statement = statement.where(MemoryUnitRow.id.in_(query.memory_ids))
-                rows = (
-                    (
-                        await session.execute(
-                            statement.order_by(MemoryUnitRow.created_at, MemoryUnitRow.id)
-                        )
+            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+            as_of = await _transaction_time(session)
+            revision = await self.graph_revision(query, session) if known is not None else None
+            if revision is not None and known == revision:
+                return revision, as_of, None
+            statement = select(MemoryUnitRow).where(
+                MemoryUnitRow.principal_id == query.principal_id,
+                MemoryUnitRow.status.not_in(("candidate", "staged")),
+            )
+            if query.memory_ids is not None:
+                statement = statement.where(MemoryUnitRow.id.in_(query.memory_ids))
+            rows = (
+                (
+                    await session.execute(
+                        statement.order_by(MemoryUnitRow.created_at, MemoryUnitRow.id)
                     )
-                    .scalars()
-                    .all()
                 )
-                node_ids = [row.id for row in rows]
-                revisions = await _revision_map(session, node_ids)
-                edges = await self._graph_edges(session, node_ids, revisions)
+                .scalars()
+                .all()
+            )
+            node_ids = [row.id for row in rows]
+            revisions = await _revision_map(session, node_ids)
+            edges = await self._graph_edges(session, node_ids, revisions)
 
         returned = set(node_ids)
         requested = query.memory_ids or []
-        return MemoryGraphSnapshot(
-            as_of=as_of,
-            graph_edge_sim=self._graph_edge_sim,
-            nodes=[
-                MemoryGraphNode(
-                    memory=_memory_unit(row),
-                    in_current_context=query.memory_ids is not None,
-                    revisions=revisions.get(row.id, []),
-                )
-                for row in rows
-            ],
-            edges=edges,
-            omitted_memory_ids=[memory_id for memory_id in requested if memory_id not in returned],
+        return (
+            revision,
+            as_of,
+            MemoryGraphSnapshot(
+                as_of=as_of,
+                graph_edge_sim=self._graph_edge_sim,
+                nodes=[
+                    MemoryGraphNode(
+                        memory=_memory_unit(row),
+                        in_current_context=query.memory_ids is not None,
+                        revisions=revisions.get(row.id, []),
+                    )
+                    for row in rows
+                ],
+                edges=edges,
+                omitted_memory_ids=[
+                    memory_id for memory_id in requested if memory_id not in returned
+                ],
+            ),
         )
 
     async def _graph_edges(

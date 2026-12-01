@@ -1,6 +1,5 @@
 """Bearer-protected M2K visualization and scorer-control routes."""
 
-from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Request, Response
@@ -43,14 +42,12 @@ async def memory_graph(
     response: Response,
 ) -> MemoryGraphSnapshot | Response:
     known = request.headers.get("x-nocturne-revision")
-    if known is not None:
-        revision = await _service(request).graph_revision(body)
-        if known == revision:
-            return Response(
-                status_code=204, headers={"X-Nocturne-As-Of": datetime.now(UTC).isoformat()}
-            )
+    revision, as_of, snapshot = await _service(request).read_graph(body, known)
+    if snapshot is None:
+        return Response(status_code=204, headers={"X-Nocturne-As-Of": as_of.isoformat()})
+    if revision is not None:
         response.headers["X-Nocturne-Revision"] = revision
-    return await _service(request).memory_graph(body)
+    return snapshot
 
 
 @router.post(

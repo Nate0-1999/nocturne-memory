@@ -102,18 +102,18 @@ async def read_spend_table(
     )
     instant = datetime.now(UTC)
     known = request.headers.get("x-nocturne-revision")
-    if known is not None:
-        revision = await _service(request).table_revision(scoped_threads, principal, instant)
-        revision += f":{principal_id == request.app.state.settings.owner_principal_id}"
-        if known == revision:
-            return Response(status_code=204, headers={"X-Nocturne-As-Of": instant.isoformat()})
-        response.headers["X-Nocturne-Revision"] = revision
-    snapshot = await _service(request).table(scoped_threads, principal_id=principal, as_of=instant)
-    return snapshot.model_copy(
-        update={
-            "can_record_invoice": (principal_id == request.app.state.settings.owner_principal_id)
-        }
+    revision, snapshot = await _service(request).read_table(
+        scoped_threads,
+        principal_id=principal,
+        as_of=instant,
+        known=known,
+        can_record_invoice=principal_id == request.app.state.settings.owner_principal_id,
     )
+    if snapshot is None:
+        return Response(status_code=204, headers={"X-Nocturne-As-Of": instant.isoformat()})
+    if revision is not None:
+        response.headers["X-Nocturne-Revision"] = revision
+    return snapshot
 
 
 @router.post(
