@@ -7,12 +7,13 @@
     {
       "repo": "spine",
       "base": "17a6b629730f5f24cf95d001669b284c869d16de",
-      "head": "1ecaf293513e1e4fe8d857a7f69a56def353c842"
+      "head": "36451a1b146dc5d1efd21b6e4b326de0be6356da"
     }
   ],
   "unmapped": {
-    "spine/tests/test_commit_feedback_api.py": "Revises old-law assertions for count-only prepare or add-back; test evidence only.",
-    "spine/tests/test_inject_api.py": "Revises old-law assertions for count-only prepare or add-back; test evidence only.",
+    "spine/tests/test_commit_feedback_api.py": "Database regression coverage for injection accounting and its readers.",
+    "spine/tests/test_inject_api.py": "Database regression coverage for injection accounting and its readers.",
+    "spine/tests/test_injection_accounting.py": "Database regression coverage for injection accounting and its readers.",
     "spine/verification/m8mb/FL-002.png": "Packet verification evidence, coverage declaration or checksum.",
     "spine/verification/m8mb/FL-003.png": "Packet verification evidence, coverage declaration or checksum.",
     "spine/verification/m8mb/FL-004.png": "Packet verification evidence, coverage declaration or checksum.",
@@ -45,7 +46,12 @@
     "spine/verification/m8mb/build-walk.json": "Packet verification evidence, coverage declaration or checksum.",
     "spine/verification/m8mb/database-results.txt": "Packet verification evidence, coverage declaration or checksum.",
     "spine/verification/m8mb/install-hashes.json": "Packet verification evidence, coverage declaration or checksum.",
-    "spine/verification/m8mb/ledger-report.json": "Packet verification evidence, coverage declaration or checksum."
+    "spine/verification/m8mb/ledger-report.json": "Packet verification evidence, coverage declaration or checksum.",
+    "spine/verification/m8mb/r1-card.png": "Packet verification evidence, coverage declaration or checksum.",
+    "spine/verification/m8mb/r1-decision.png": "Packet verification evidence, coverage declaration or checksum.",
+    "spine/verification/m8mb/r1-walk.json": "Packet verification evidence, coverage declaration or checksum.",
+    "spine/verification/m8mb/return-1-checks.txt": "Packet verification evidence, coverage declaration or checksum.",
+    "spine/verification/m8mb/return-1-install-hashes.json": "Packet verification evidence, coverage declaration or checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -56,7 +62,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-002.png",
       "flag": "F086",
-      "observed": "The complete FL-002 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-004": {
       "label": "Update history is one of the memory's indexes.",
@@ -65,7 +71,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-004.png",
       "flag": "F086",
-      "observed": "The complete FL-004 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-005": {
       "label": "Duplicate detection at creation, and outright removal of deprecated memories so they never collide with new ones.",
@@ -74,7 +80,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-005.png",
       "flag": "F086",
-      "observed": "The complete FL-005 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-015": {
       "label": "Constitution: Typed edges between memories (merged from, supersedes, contradicts, and richer kinds at creation and curation) with a depth-limited traversal for the graph and the scorer (SD-057).",
@@ -83,7 +89,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-015.png",
       "flag": "F086",
-      "observed": "The complete FL-015 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-019": {
       "label": "One-tap removal of an injected memory, with near-miss memories just below the cutoff shown so they can be added back.",
@@ -92,7 +98,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-019.png",
       "flag": "F086",
-      "observed": "The complete FL-019 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-020": {
       "label": "A one-tap removal at the gate means 'not relevant' by default.",
@@ -101,7 +107,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-020.png",
       "flag": "F086",
-      "observed": "The complete FL-020 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-022": {
       "label": "After the first prompt the user can still see and remove injected memories mid-thread, ad hoc, without being prompted.",
@@ -110,7 +116,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-022.png",
       "flag": "F086",
-      "observed": "The complete FL-022 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-023": {
       "label": "One view of every axis feeding the injection algorithm for an active memory.",
@@ -119,7 +125,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-023.png",
       "flag": "F086",
-      "observed": "The complete FL-023 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-024": {
       "label": "Threshold injection: everything above the score line goes in, most relevant first, up to the allotment; no fixed top-N.",
@@ -128,7 +134,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-024.png",
       "flag": "F086",
-      "observed": "The complete FL-024 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-026": {
       "label": "The keyword, project key and origin path columns on a memory are filled in and factored into scoring.",
@@ -137,7 +143,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-026.png",
       "flag": "F086",
-      "observed": "The complete FL-026 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-027": {
       "label": "Every scoring axis (such as time since creation and directory distance from where the memory was made) is turned into a number and normalized into the memory score, and there is a thread similarity axis.",
@@ -146,7 +152,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-027.png",
       "flag": "F086",
-      "observed": "The complete FL-027 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-028": {
       "label": "A memory share of the context window, shown and editable, with unused allotment returned to chat history.",
@@ -155,7 +161,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-028.png",
       "flag": "F086",
-      "observed": "The complete FL-028 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-031": {
       "label": "The gate as a visualization-plus-input module showing each memory's injection score.",
@@ -164,7 +170,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-031.png",
       "flag": "F086",
-      "observed": "The complete FL-031 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-033": {
       "label": "Constitution: A near-miss 'never show this' veto (Aug 21 leak-fix packet).",
@@ -173,7 +179,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-033.png",
       "flag": "F086",
-      "observed": "The complete FL-033 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-038": {
       "label": "A cheap 80/20 duplicate check at memory creation, keeping the agent's memory work under 10% of build run time.",
@@ -182,7 +188,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-038.png",
       "flag": "F086",
-      "observed": "The complete FL-038 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed card requests a keyword repair. It contains no save result, cosine score, or deduplication decision."
     },
     "FL-042": {
       "label": "Constitution: 'Already known — reinforced' on re-saves; rejected candidates remembered and never re-proposed without material change (gate-day).",
@@ -191,7 +197,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-042.png",
       "flag": "F086",
-      "observed": "The complete FL-042 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The overlap test verified one reinforcement and one injection. Neither a user re-save acknowledgement nor rejected-candidate re-save was walked."
     },
     "FL-045": {
       "label": "Same-memory detection by encoding and retrieving, not exact wording.",
@@ -200,7 +206,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-045.png",
       "flag": "F086",
-      "observed": "The complete FL-045 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The card contains no rephrased save, similarity bands, or curator merge decision."
     },
     "FL-048": {
       "label": "A permanent back-test table of every human add and removal of a memory, as the training data for the injection algorithm.",
@@ -209,7 +215,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-048.png",
       "flag": "F086",
-      "observed": "The complete FL-048 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The card contains no gate removal or back-test table entry."
     },
     "FL-003": {
       "label": "Constitution: Every edit is a compare-and-swap revision, deletions are tombstones, and a write conflict is a first-class event (founding ADRs).",
@@ -218,7 +224,7 @@
       "verdict": "PASS",
       "screenshot": "FL-003.png",
       "flag": "",
-      "observed": "The database upgrade walk edited the body at expected revision 2 after a historical prepare and a new prepare. Both old bodies were retrievable and both parent UIDs linked to the next edit. The screenshot records the installed approval context. See database-results.txt."
+      "observed": "A real PATCH at revision 2 succeeded. The database returned revisions 1, 2 and 3, both old bodies, and a linked parent for each successor. See return-1-checks.txt."
     },
     "FL-012": {
       "label": "No memory exists without a score.",
@@ -227,7 +233,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-012.png",
       "flag": "F086",
-      "observed": "The complete FL-012 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-021": {
       "label": "The memory visualizer shows the hyperparameters and lets the user go in and tweak memories.",
@@ -236,7 +242,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-021.png",
       "flag": "F086",
-      "observed": "The complete FL-021 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-025": {
       "label": "A live boost within the session for a memory the human added earlier in that session.",
@@ -245,7 +251,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-025.png",
       "flag": "F086",
-      "observed": "The complete FL-025 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-029": {
       "label": "Pinned memories go into the context window even beyond the memory share.",
@@ -254,7 +260,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-029.png",
       "flag": "F086",
-      "observed": "The complete FL-029 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The installed walk prepared three prompts and approved a keyword repair. This row’s full journey was outside that walk."
     },
     "FL-047": {
       "label": "User edits to injected memories recorded as tuning signals.",
@@ -263,7 +269,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-047.png",
       "flag": "F086",
-      "observed": "The complete FL-047 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The card contains no gate removal or Palace State feedback total before and after removal."
     },
     "FL-063": {
       "label": "The scorer need not stay linear forever, and black-box changes from optimization are fine as long as the features being weighted stay understandable.",
@@ -272,7 +278,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-063.png",
       "flag": "F086",
-      "observed": "The complete FL-063 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The card contains no retrain or score breakdown from retrained weights."
     },
     "FL-182": {
       "label": "Agent workflows that are programmable, so making agents do work is extremely easy.",
@@ -281,7 +287,7 @@
       "verdict": "FAIL",
       "screenshot": "FL-182.png",
       "flag": "F086",
-      "observed": "The complete FL-182 journey was outside this count-write walk. The picture records the actual pending curator card after three prepares. No independent verdict on the full journey."
+      "observed": "The database scheduler probe observed one unintended run on main and zero on the build. The two-run saved workflow journey was outside this walk."
     }
   },
   "not_run": {
