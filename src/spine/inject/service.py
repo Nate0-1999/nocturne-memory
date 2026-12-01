@@ -15,12 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spine.contracts import MemoryAllocation, MemoryFeatures, PrepareResponse, ScoredMemoryCard
-from spine.db.memory import (
-    CasUpdate,
-    MemoryCasConflictError,
-    MemoryUnitChanges,
-    cas_update_memory_unit,
-)
+from spine.db.memory import write_injection_stats
 from spine.db.models import (
     InjectionEvent,
     MemoryRevision,
@@ -221,8 +216,6 @@ class PrepareService:
                 return await self._prepare_once(command, query_embedding)
             except _RetryTransaction:
                 pass
-            except MemoryCasConflictError:
-                pass
             except DBAPIError as error:
                 if not _is_serialization_failure(error):
                     raise
@@ -238,7 +231,7 @@ class PrepareService:
         async with self._session_factory() as session:
             async with session.begin():
                 # This must be the first transaction command. All following reads,
-                # event writes, and CAS counters share one frozen MVCC boundary.
+                # event writes, and counters share one frozen MVCC boundary.
                 await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
                 snapshot_ts = await session.scalar(select(func.clock_timestamp()))
                 if snapshot_ts is None:  # pragma: no cover - PostgreSQL invariant
@@ -275,12 +268,17 @@ class PrepareService:
                     pinned_overflow_tokens=selection.pinned_overflow_tokens,
                 )
                 injection_id = uuid4()
-                await _increment_injection_stats(
-                    session,
-                    command=command,
-                    snapshot_ts=snapshot_ts,
-                    injected=selection.injected,
-                )
+                for card in sorted(selection.injected, key=lambda item: item.candidate.memory_id):
+                    candidate = card.candidate
+                    count = candidate.stats.get("injections", 0)
+                    if isinstance(count, bool) or not isinstance(count, int):
+                        raise ScorerConfigurationError("memory stats.injections must be an integer")
+                    await write_injection_stats(
+                        session,
+                        candidate.memory_id,
+                        {**candidate.stats, "injections": count + 1},
+                        snapshot_ts,
+                    )
                 event_values = await _insert_events(
                     session,
                     command=command,
@@ -600,35 +598,6 @@ def _candidate_from_row(
         revision=row["revision"],
         pool_sources=pool_sources,
     )
-
-
-async def _increment_injection_stats(
-    session: AsyncSession,
-    *,
-    command: PrepareCommand,
-    snapshot_ts: datetime,
-    injected: Sequence[ScoredCandidate],
-) -> None:
-    for item in sorted(injected, key=lambda scored: scored.candidate.memory_id.int):
-        candidate = item.candidate
-        stats = deepcopy(dict(candidate.stats))
-        injections = stats.get("injections", 0)
-        if isinstance(injections, bool) or not isinstance(injections, int):
-            raise ScorerConfigurationError("memory stats.injections must be an integer")
-        stats["injections"] = injections + 1
-        stats["last_injected_at"] = snapshot_ts.isoformat()
-        await cas_update_memory_unit(
-            session,
-            CasUpdate(
-                memory_id=candidate.memory_id,
-                expected_revision=candidate.revision,
-                rev_uid=mint_ulid(),
-                editor="system:inject",
-                origin_machine_id=command.machine_id,
-                reason="inject/prepare",
-                changes=MemoryUnitChanges(stats=stats),
-            ),
-        )
 
 
 async def _insert_events(

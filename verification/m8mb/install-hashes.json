@@ -1,0 +1,84 @@
+{
+  "main": {
+    "memory": {
+      "commit": "17a6b629730f5f24cf95d001669b284c869d16de",
+      "wheel_sha256": "a45a9e46cb07e25780f1851796c92aeee14688cb6e0d107e7802c8e1adebde72",
+      "git_wheel_python_matches": 114,
+      "serving": {
+        "spine.inject.service": {
+          "sha256": "fd9cd192b73c38b1462f85e91d39d475b47d00fd26475e62b0c5aad81e7bacef",
+          "site_packages": true
+        },
+        "spine.inject.decisions": {
+          "sha256": "bd8abe3c6bf00b835329013ba3c5a0653c3863f71ac18eb4c429422993cedb58",
+          "site_packages": true
+        },
+        "spine.db.memory": {
+          "sha256": "8c18cc7cb6fdf60ecc84b1ddfa83f45f2b4fb5b8a11e264b13d385638d91ffef",
+          "site_packages": true
+        },
+        "spine.memory.service": {
+          "sha256": "28e6d34e09e20639fcd98defd75d9401ffc983b4a2d10a16630b90e1a79287cf",
+          "site_packages": true
+        }
+      }
+    },
+    "harness": {
+      "commit": "8cce28747a682b34b97b780d26c2df93180745d0",
+      "wheel_sha256": "6d8104084e4d98143f66cf9ca94f2d9282420167b8685a36e1b8632f0589a8bd",
+      "git_wheel_python_matches": 77,
+      "serving": {
+        "harness.packaged": {
+          "sha256": "0f85174df175acb08e51436afc012fa536fbb60434d1701ba5dd34d0cad988ad",
+          "site_packages": true
+        },
+        "harness.jobs": {
+          "sha256": "0d2472a1c6d1e5912a62d3229379adcadd23b7d176edb60f2ff2630189ec29e2",
+          "site_packages": true
+        }
+      }
+    }
+  },
+  "build": {
+    "memory": {
+      "commit": "4d7e4685b6f8fbbae5cdedc3e09af5058511871d",
+      "wheel_sha256": "85456b5059cdaf2ac64e22501be8d8920e7a000e02e52fb9081a581721567b47",
+      "git_wheel_python_matches": 114,
+      "serving": {
+        "spine.inject.service": {
+          "sha256": "98ec13dd497a0d733ae57446d9eaddd8c9aff5b6df4a4c313815ef3a41a651da",
+          "site_packages": true
+        },
+        "spine.inject.decisions": {
+          "sha256": "e2d054cbe7d402346ed2992051bda70a8be7d0d0aab0358577e12614b1923239",
+          "site_packages": true
+        },
+        "spine.db.memory": {
+          "sha256": "318cba2a04ffea18e62c745cc07cd518446a92b146ba3c18e251a552c9d4754a",
+          "site_packages": true
+        },
+        "spine.memory.service": {
+          "sha256": "42f661058e5a9bc269995ebd23bbca7f29e9682172ea8f9798c83d09ea554935",
+          "site_packages": true
+        }
+      },
+      "git_wheel_install_python_matches": 114
+    },
+    "harness": {
+      "commit": "8cce28747a682b34b97b780d26c2df93180745d0",
+      "wheel_sha256": "6d8104084e4d98143f66cf9ca94f2d9282420167b8685a36e1b8632f0589a8bd",
+      "git_wheel_python_matches": 77,
+      "serving": {
+        "harness.packaged": {
+          "sha256": "0f85174df175acb08e51436afc012fa536fbb60434d1701ba5dd34d0cad988ad",
+          "site_packages": true
+        },
+        "harness.jobs": {
+          "sha256": "0d2472a1c6d1e5912a62d3229379adcadd23b7d176edb60f2ff2630189ec29e2",
+          "site_packages": true
+        }
+      },
+      "git_wheel_install_python_matches": 77
+    }
+  }
+}
