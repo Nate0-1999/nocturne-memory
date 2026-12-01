@@ -431,6 +431,18 @@
             "title": "Principal Id",
             "type": "string"
           },
+          "request_text": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Text"
+          },
           "run_id": {
             "$ref": "#/components/schemas/ULID"
           },
@@ -7341,6 +7353,18 @@
             "minLength": 1,
             "title": "Prompt",
             "type": "string"
+          },
+          "request_timeout_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Timeout Seconds"
           },
           "tools": {
             "default": "pydantic",
