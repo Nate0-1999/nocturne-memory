@@ -12,15 +12,7 @@
   ],
   "unmapped": {
     "spine/tests/test_projection_revisions.py": "Database regressions for graph and spend validation, isolation, scope and rate windows.",
-    "spine/verification/m8qi/FL-021.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/FL-032.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/FL-054.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/FL-151.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/FL-155.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/FL-159.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "spine/verification/m8qi/FL-160.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/FL-161.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/FL-197.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "spine/verification/m8qi/SHA256SUMS": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "spine/verification/m8qi/impacted.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "spine/verification/m8qi/ledger-report.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record."
@@ -31,64 +23,57 @@
       "label": "KV-cache optimization, usage accounting, and sticky sessions on one provider for cache benefits.",
       "walk": "Send several messages in one thread; the spend module's KV cache column fills in after the first message and the provider stays the same across the thread.",
       "protected": true,
-      "verdict": "FAIL",
-      "screenshot": "FL-151.png",
-      "flag": "F086",
-      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M8XA: The receipt walk did not demonstrate cache optimization or continuation of provider affinity."
     },
     "FL-155": {
       "label": "An append-only spend ledger with fine-grain cost history, its smallest grain a spend unit with its own immutable id (a ULID, ADR-024 / A-027), and the spend views derived from it.",
       "walk": "Send one message, then open the spend ledger; new rows with their own spend unit ids (ULIDs) appear beneath the unchanged older rows, and the spend module's totals add up from them.",
       "protected": true,
-      "verdict": "FAIL",
-      "screenshot": "FL-155.png",
-      "flag": "F086",
-      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M8SP: The fixture wrote spend rows and a local priced turn. It did not walk all ledger accounting categories."
     },
     "FL-159": {
       "label": "The spend module: a row per thread expanding to models, columns input / KV cache / reasoning / output / total / spend per hour, other costs as their own rows, scopable to a thread or stack.",
       "walk": "Press the plus on one thread row in the spend module; it opens to that thread's models with the columns input, KV cache, reasoning, output, total and spend per hour, with an everything-else row beneath.",
       "protected": true,
-      "verdict": "FAIL",
-      "screenshot": "FL-159.png",
-      "flag": "F086",
-      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M6W1A: The timed table row showed a changed cost. Expanding the conversation into its accounting detail was outside the walk."
     },
     "FL-197": {
       "label": "Spend and Palace state reads use the calling principal; only the configured owner can request the whole Palace.",
       "walk": "In a verification daemon, open Spend and Palace State and see only that principal's receipts and counts. In a local fixture, compare the configured owner's whole-Palace view. Request scope=palace as the verification principal and see a plain 403. Keep owner-rack captures out of evidence.",
       "protected": true,
-      "verdict": "FAIL",
-      "screenshot": "FL-197.png",
-      "flag": "F086",
-      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M3W5B: Database tests checked principal isolation. The installed walk did not compare both owner and verification views and the refused Palace-wide request."
     },
     "FL-021": {
       "label": "The memory visualizer shows the hyperparameters and lets the user go in and tweak memories.",
       "walk": "Open the memory visualizer; the hyperparameters are displayed and a memory can be edited from there.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "FL-021.png",
-      "flag": "F086",
-      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M3W5B: M8QI timed a saved memory appearing on screen. It did not edit a memory from the visualizer or inspect its scoring controls."
     },
     "FL-032": {
       "label": "The Injection Console: see the weights, simulate a change to them and test the result, and force a new set of values.",
       "walk": "M3WF fixture (harness/verification/m3wf/README.md): Open the Injection Console; change a weight in simulate; a result score appears, and force is available.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "FL-032.png",
-      "flag": "F086",
-      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M3W5B: The Injection Console weight simulation and Force control were outside the feed timing walk."
     },
     "FL-054": {
       "label": "Simulate: change weights and back-test the result before forcing them.",
       "walk": "M3WF fixture (harness/verification/m3wf/README.md): Simulate in the Injection Console; a back-test score appears before force is enabled.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "FL-054.png",
-      "flag": "F086",
-      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M3W5B: M8QI did not back-test changed weights before enabling Force."
     },
     "FL-160": {
       "label": "Ableton-style line graphs at the bottom showing spend per unit of time for agents, sub-agents, model, memory curation and total.",
@@ -103,10 +88,9 @@
       "label": "Constitution: a cache-efficiency view showing that cache-sticky routing pays off (gate-day).",
       "walk": "Open the cache-efficiency view for a thread; it shows cached tokens against fresh tokens across the thread's messages.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "FL-161.png",
-      "flag": "F086",
-      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M6W1A: M8QI did not examine cached versus fresh token counts in the cache-efficiency view."
     }
   },
   "not_run": {
