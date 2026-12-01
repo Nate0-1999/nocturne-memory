@@ -425,7 +425,7 @@ def refresh(data, directory, diffs):
         os.close(lock)
 
 
-def verify(data, directory, check_diffs=(), evidence=None):
+def verify_record(data, directory, check_diffs=(), evidence=None):
     directory = directory.resolve()
     errors = []
     if directory.parent.name != "verification":
@@ -438,6 +438,12 @@ def verify(data, directory, check_diffs=(), evidence=None):
         errors.append(f"missing or invalid ledger-report.json: {exc}")
     diffs = evidence.get("diffs", list(check_diffs))
     mode = evidence.get("mode", "builder" if check_diffs else "scout")
+    if "retires" in evidence:
+        names = evidence["retires"]
+        if (mode != "builder" or not isinstance(names, list)
+                or any(not isinstance(n, str) or not PACKET.fullmatch(n) or n.lower() == directory.name.lower()
+                       for n in names)):
+            errors.append("retires must list other packet IDs in a builder record")
     if mode not in {"scout", "builder"} or (mode == "builder" and not diffs):
         errors.append(
             "builder report needs its packet diffs; scout covers the full ledger"
@@ -600,27 +606,107 @@ def verify(data, directory, check_diffs=(), evidence=None):
 PACKET = re.compile(r"\b(M\d+[A-Z][A-Z0-9]*|SYM\d+|[SHDI]\d+|P0|J\d*)\b")
 
 
-def bell(data, diff, ci=False):
+def declarations(diff, first_parent=False):
     repo = repository(diff["repo"])
-    # Drafts do not re-declare handoffs imported from main. Main and tags
-    # still inspect every newly landed declaration, including PR merge parents.
-    draft = os.environ.get("GITHUB_REF_TYPE") == "branch" and os.environ.get("GITHUB_REF_NAME") != "main"
-    subjects = git(
-        repo, "log", *(["--first-parent"] if draft else []),
-        "--format=%s", f"{diff['base']}..{diff['head']}"
+    commits = git(
+        repo, "log", "--topo-order", *(["--first-parent"] if first_parent else []),
+        "--format=%H%x09%s", f"{diff['base']}..{diff['head']}"
     ).splitlines()
     packets = {}
-    for subject in subjects:
+    for line in commits:
+        sha, subject = line.split("\t", 1)
         match = PACKET.match(subject)
         if match:
-            packet = match[0].lower()
-            packets[packet] = packets.get(packet, False) or bool(
-                re.match(rf"{re.escape(match[0])}: handoff DONE\b", subject, re.IGNORECASE)
-            )
+            handoffs = packets.setdefault(match[0].lower(), set())
+            if re.match(rf"{re.escape(match[0])}: handoff DONE\b", subject, re.IGNORECASE):
+                handoffs.add(sha)
+    return packets
+
+
+def evidence_folder(repo, packet):
+    directory = repo / "verification" / packet
+    canonical = GARDEN / "verification" / packet
+    if FROZEN or (canonical / "ledger-report.json").is_file():
+        return directory if FROZEN else canonical
+    folders = [WORKSPACE / name / "verification" / packet for name in ("garden", "harness", "spine")]
+    found = [p for p in folders if (p / "ledger-report.json").is_file()]
+    if len(found) > 1:
+        raise ValueError(f"{packet}: multiple ledger reports; keep one authoritative evidence folder")
+    return found[0] if found else directory
+
+
+def verify(data, directory, check_diffs=(), evidence=None, *, retired=None):
+    if evidence is None:
+        try:
+            evidence = read_json(directory / "ledger-report.json")
+        except (OSError, ValueError):
+            return verify_record(data, directory, check_diffs)
+    if "retires" not in evidence:
+        return verify_record(data, directory, check_diffs, evidence)
+    recorded = {d["repo"]: d for d in evidence.get("diffs", [])}
+    active = {d["repo"]: d for d in check_diffs}
+    if not active:
+        for name, d in recorded.items():
+            if repository(name).resolve() == directory.resolve().parents[1]:
+                active[name] = resolve_diff(f"{name}={d['base']}..HEAD")
+    ranges = recorded | active
+    errors, count = verify_record(data, directory, ranges.values(), evidence)
+    if errors:
+        return errors, count
+
+    # Bind names to the declared commits in the walked range. A later
+    # handoff reusing a packet ID still needs its own passing record.
+    candidate = directory.name.lower()
+    grants = set()
+    for name, diff in ranges.items():
+        repo = repository(diff["repo"])
+        actual = declarations(diff)
+        walked = recorded.get(diff["repo"])
+        covered = {sha for packet, commits in (declarations(walked) if walked else {}).items()
+                   if packet.upper() in evidence["retires"] for sha in commits}
+        if covered and actual.get(candidate):
+            ancestors = git(repo, "rev-list", *actual[candidate], "--not", diff["base"]).splitlines()
+            covered.intersection_update(ancestors)
+        if retired is not None and name in active:  # The calling bell checks these other handoffs.
+            grants.update(covered)
+            continue
+        for packet, commits in actual.items():
+            if packet == candidate or commits <= covered:
+                continue
+            problems, _ = verify_record(data, evidence_folder(repo, packet), [diff])
+            errors.extend(f"{packet.upper()} handoff REFUSED: {problem}" for problem in problems)
+    if retired is not None and not errors:
+        retired.update(grants)
+    return errors, count
+
+
+def bell(data, diff, ci=False):
+    repo = repository(diff["repo"])
+    draft = os.environ.get("GITHUB_REF_TYPE") == "branch" and os.environ.get("GITHUB_REF_NAME") != "main"
+    packets = declarations(diff, first_parent=draft)
+    candidates = {}
+    if ci:
+        # A merged candidate's DONE can be on the second parent. Ordinary
+        # draft imports keep their first-parent declaration policy.
+        all_packets = declarations(diff) if draft else packets
+        for packet, commits in all_packets.items():
+            if commits:
+                try:
+                    path = evidence_folder(repo, packet) / "ledger-report.json"
+                    record = read_json(path) if path.is_file() else {}
+                    if isinstance(record, dict) and "retires" in record:
+                        candidates[packet] = commits
+                except (OSError, ValueError):
+                    pass  # The ordinary handoff check reports an unreadable or ambiguous record.
+        if candidates:
+            packets = candidates | all_packets
     if not packets:
         packets["unassigned"] = False
     failures = []
+    retired = set()
     for packet, handoff in packets.items():
+        if handoff and handoff <= retired:
+            continue
         result = impact(data, [diff])
         result["labels"] = {
             r["id"]: r["label"]
@@ -647,24 +733,8 @@ def bell(data, diff, ci=False):
             if black.search(path):
                 print(f"  [BLACK: needs a word] {path}")
         if ci and handoff:
-            evidence_dirs = [directory] if FROZEN else [
-                WORKSPACE / name / "verification" / packet
-                for name in ("garden", "harness", "spine")
-            ]
-            evidence_dirs = [
-                p for p in evidence_dirs if (p / "ledger-report.json").is_file()
-            ]
-            canonical = GARDEN / "verification" / packet
-            if not FROZEN and canonical in evidence_dirs:
-                evidence_dirs = [canonical]
             try:
-                if len(evidence_dirs) > 1:
-                    raise ValueError(
-                        f"{packet}: multiple ledger reports; keep one authoritative evidence folder"
-                    )
-                errors, count = verify(
-                    data, evidence_dirs[0] if evidence_dirs else directory, [diff]
-                )
+                errors, count = verify(data, evidence_folder(repo, packet), [diff], retired=retired)
             except (
                 OSError,
                 ValueError,

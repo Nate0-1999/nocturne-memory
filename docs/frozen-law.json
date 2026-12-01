@@ -2,7 +2,7 @@
   "axioms_sha256": "e37c518b3bb11cc8d60654030abcc92da686b1a8f47680addd0cf243b7399a6b",
   "spec_sha256": "5d2caa49da6957f9efc7adb1cccc6ab344e31130107b4e64f1062b747c9d218c",
   "ledger_sha256": "4c26d261f02e6b413ffa82f24cf0839c1085f0a0aa7c9b99436e51738d1a170a",
-  "ledger_tool_sha256": "d1aca6a2a8f4208ca520aedd9e00bc4df892b166229afc55ab22d9e0f8403c1d",
+  "ledger_tool_sha256": "05e3b1a411057f245bee2c69a58db82fffb8d7eb4841e5df2db5d36949357080",
   "product_checker_sha256": "dd81f5219d2d571ecbf3bcb20d73d64e36a83f537e7683a948a9f64b75e09a47",
   "flag_ids": [
     "F001",
@@ -264,5 +264,5 @@
     "F259"
   ],
   "repository": "spine",
-  "garden_commit": "32b82e627ed1ecfdf106bfe9cc0877c70d44a10a"
+  "garden_commit": "9681ef994a7f0e3672cca04d7b1791ab99891858"
 }
