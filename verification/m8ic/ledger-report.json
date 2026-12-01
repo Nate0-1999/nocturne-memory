@@ -6,22 +6,21 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "17a6b629730f5f24cf95d001669b284c869d16de",
-      "head": "c8c24aefad5e741f391a35a2033e81c6648174f1"
+      "base": "417412f4eda56a7f99e4f85f925ce370a3cc412c",
+      "head": "8e2298f01755b50d055a4cc87bac67b860ea4385"
     }
   ],
   "unmapped": {
     "spine/DECISIONS.md": "Historical decision record carried with the joined product changes.",
     "spine/src/spine/model_countries.py": "M8RG country and provider eligibility. See FL-152, FL-154 and FL-202.",
     "spine/tests/test_home_model_choices.py": "Regression coverage or deterministic test data for test_home_model_choices. No shipped runtime behavior in this path.",
-    "spine/verification/m8ic/install.txt": "M8IC evidence, row capture, coverage declaration or checksum. No runtime change.",
-    "spine/verification/m8ic/FL-202.png": "M8IC evidence, row capture, coverage declaration or checksum. No runtime change.",
-    "spine/verification/m8ic/FL-206.png": "M8IC evidence, row capture, coverage declaration or checksum. No runtime change.",
-    "spine/verification/m8ic/FL-154.png": "M8IC evidence, row capture, coverage declaration or checksum. No runtime change.",
-    "spine/verification/m8ic/FL-152.png": "M8IC evidence, row capture, coverage declaration or checksum. No runtime change.",
-    "spine/verification/m8ic/FL-153.png": "M8IC evidence, row capture, coverage declaration or checksum. No runtime change.",
-    "spine/verification/m8ic/ledger-report.json": "M8IC evidence, row capture, coverage declaration or checksum. No runtime change.",
-    "spine/verification/m8ic/SHA256SUMS": "M8IC evidence, row capture, coverage declaration or checksum. No runtime change."
+    "spine/verification/m8ic/FL-152.png": "M8IC evidence, installed walk, coverage declaration or hashes.",
+    "spine/verification/m8ic/FL-153.png": "M8IC evidence, installed walk, coverage declaration or hashes.",
+    "spine/verification/m8ic/FL-154.png": "M8IC evidence, installed walk, coverage declaration or hashes.",
+    "spine/verification/m8ic/FL-202.png": "M8IC evidence, installed walk, coverage declaration or hashes.",
+    "spine/verification/m8ic/SHA256SUMS": "M8IC evidence, installed walk, coverage declaration or hashes.",
+    "spine/verification/m8ic/install.txt": "M8IC evidence, installed walk, coverage declaration or hashes.",
+    "spine/verification/m8ic/ledger-report.json": "M8IC evidence, installed walk, coverage declaration or hashes."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -29,46 +28,44 @@
       "label": "A model configuration and token cost policy per agent type: pinned, max, elbow or floor.",
       "walk": "Open the agent-type config; each type (agent, sub-agent, curator) has its own token-cost policy set to one of pinned, max, elbow or floor.",
       "protected": true,
-      "verdict": "BLOCKED",
+      "verdict": "PASS",
       "screenshot": "FL-154.png",
-      "flag": "F086",
-      "observed": "F086. Outside the complete M8IC journey for this row. The row image records the trial boundary. Audited parent PASS: M8RG (mapped files identical). Garden M8IC return3/parent-walks.md identifies the compared source paths."
+      "flag": "",
+      "observed": "The Model Policies settings showed separate agent, sub-agent, judge and curator controls. Saving Floor 35 for the sub-agent survived reopening settings; the other three retained their GPT-4.1 Mini pins. The sub-agent setting was restored."
     },
     "FL-202": {
       "label": "The model browser: every model the token source offers, ranked, pinnable, with price and context window; the thinking level beside it; the standard configurations one click away.",
       "walk": "Open the model chip on a conversation: the source's models are listed ranked with price and context window; pin one and it stays on top; pick another and the thread switches to it and stays on it — new conversations start on it too, until you change it, and the chip says so; set the thinking level beside it; pick a standard configuration (pinned, max, elbow, floor) and see what it selects now; switching back from a model to a policy is one click. Ban the model the strategy picked. The next new conversation starts on the next best eligible model, the first keeps its model, and the banned model cannot be pinned. Lift the ban. Check the strategy, ban reason and dated saved pick at phone and desktop width.",
       "protected": true,
-      "verdict": "BLOCKED",
+      "verdict": "PASS",
       "screenshot": "FL-202.png",
-      "flag": "F086",
-      "observed": "F086. Outside the complete M8IC journey for this row. The row image records the trial boundary. Audited parent PASS: M8RG (mapped files identical). Garden M8IC return3/parent-walks.md identifies the compared source paths."
+      "flag": "",
+      "observed": "The ranked browser showed 428 listings with prices and context. Hovering the searched Ling 3.2 Air row revealed its pin. It stayed at the top, was selected for the next conversation, and accepted low thinking. Elbow switched in one click. Banning its pick kept the previous thread on Muse Ember, moved a new one to Claude Haiku 5.5 and refused pinning the banned model (422). Desktop and phone showed the ban, strategy and dated saved pick. The ban was lifted."
     },
     "FL-152": {
       "label": "Cost routing: lowest cost above an intelligence threshold, or a spend rate per hour buying the most intelligence that burn allows.",
       "walk": "Set Floor with an intelligence threshold in the token-cost policy; a new thread's chosen model is the cheapest one at or above that threshold. Set Budget with dollars per hour; a new thread's chosen model is the most intelligent one the agents' measured hourly token burn can buy for that, and the readout says what it costs an hour and what the next smarter model would cost.",
       "protected": false,
-      "verdict": "BLOCKED",
+      "verdict": "PASS",
       "screenshot": "FL-152.png",
-      "flag": "F086",
-      "observed": "F086. Outside the complete M8IC journey for this row. The row image records the trial boundary. Audited parent PASS: M8RG (mapped files identical). Garden M8IC return3/parent-walks.md identifies the compared source paths."
+      "flag": "",
+      "observed": "Floor 36.1 resolved a fresh thread to Muse Ember. At Budget $0.0012/hour a different fresh thread resolved to Muse Ember at $0.0012/hour; the next smarter model cost $0.0013/hour at the measured burn. Both the strategy readout and the thread resolver were checked."
     },
     "FL-153": {
       "label": "The elbow: a standard point on the cost-to-intelligence Pareto curve.",
       "walk": "Choose the elbow policy; a new thread's policy readout names which frontier model is the elbow, how far below the frontier's price chord it sits, and what the next model up adds for its price. Start an unset home. Its first conversation uses the elbow. With the catalog unreachable, start on its dated eligible saved pick. Repeat in a home that has never read the catalog and verify the refusal starts no turn.",
       "protected": false,
-      "verdict": "BLOCKED",
+      "verdict": "PASS",
       "screenshot": "FL-153.png",
-      "flag": "F086",
-      "observed": "F086. Outside the complete M8IC journey for this row. The row image records the trial boundary. Memory model_policy.py:242–257,706–711,875–901 filters unavailable countries before selection; the elbow arithmetic at 983–1014 is unchanged. Harness model_policy.py:195–203,233–251 uses the same eligible catalog for the rail. M8RG walked country exclusion, strategy readouts and paid conversations. On the candidate an offline three-entry catalog exercised the resolver and rail together before and after excluding a maker. Coverage excludes live prices, the Spend surface and a paid slash-command switch."
+      "flag": "",
+      "observed": "The strategy and the first resolved conversation of an unset home chose Muse Ember; its readout gave a 0.303 offset and a 0.4-point gain at 1.1 times the input price for the next model. With the catalog disconnected the saved home reopened its dated eligible pick. A never-catalogued home refused the send and had zero building receipts."
     },
     "FL-206": {
       "label": "Strategies and models: the strategies rail beside the model list, each strategy with its one-sentence meaning and the model it picks now; one plain summary of the model in use; the strategy named wherever the model is.",
       "walk": "Open the Model Device from the conversation's model chip: the strategies (Pinned, Max, Elbow, Floor, Budget once the ledger has a burn, Local when offline) stand beside the ranked model list, each with what it means and the model it picks now, the one in force marked; the model in use has one paragraph naming its price in and out (the price the chip quotes), context, rank, thinking level, which strategy chose it and why, and since when. Click Elbow; a new thread's header chip, thread-list row, conversation configuration legend and spend-module model row all read 'Elbow · <model>'. Pick Floor and Budget from the rail the same way.",
       "protected": false,
-      "verdict": "BLOCKED",
-      "screenshot": "FL-206.png",
-      "flag": "F086",
-      "observed": "F086. Outside the complete M8IC journey for this row. The row image records the trial boundary. Memory model_policy.py:242–257,706–711,875–901 filters unavailable countries before selection; the elbow arithmetic at 983–1014 is unchanged. Harness model_policy.py:195–203,233–251 uses the same eligible catalog for the rail. M8RG walked country exclusion, strategy readouts and paid conversations. On the candidate an offline three-entry catalog exercised the resolver and rail together before and after excluding a maker. Coverage excludes live prices, the Spend surface and a paid slash-command switch."
+      "verdict": "OUTSIDE-WALK",
+      "observed": "NONE: The rail, chip, thread list and configuration legend named Elbow and Muse Ember. Spend contained only the authorized GPT-4.1 Mini chat and embedding receipts. Mini has no benchmark score in this catalog. No full walk of the matching Elbow Spend row is known."
     }
   },
   "not_run": {
@@ -282,5 +279,20 @@
     "FL-213": "outside diff",
     "FL-214": "outside diff",
     "FL-215": "outside diff"
-  }
+  },
+  "retires": [
+    "M8FV",
+    "M8LP",
+    "M8LR",
+    "M8PA",
+    "M8PL",
+    "M8PN",
+    "M8RG",
+    "M8SB",
+    "M8TC",
+    "M8TD",
+    "M8TG",
+    "M8TI",
+    "M8TS"
+  ]
 }
