@@ -4,3 +4,8 @@ M8IC candidate 0.1.144
 Wheel SHA-256 6f19b01924f9a9f29d0c43edde0bf1d03e9bd0861b80e4561b502b2f72698adb
 The local Palace supplied one pinned memory and recorded the desktop and phone turns.
 Garden report 377 contains the installed-app walk.
+
+Main sync · 0.1.115 source baseline
+The regenerated OpenAPI schema and the complete enacted fingerprint history match main.
+The API contract remains 0.1.112. Memory returned 367 passes and two skips.
+The installed-app journey stopped before launch at the unresolved Harness frame-policy assertion.
