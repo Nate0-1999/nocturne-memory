@@ -6,16 +6,16 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "cae0be77a15621f79dda9fc6fb96a3fbd6cec58c",
-      "head": "2f997bb305bc7ec214dd009f760f2b9e49e0b576"
+      "base": "417412f4eda56a7f99e4f85f925ce370a3cc412c",
+      "head": "c701c1e9afb4f0ac118c5a185304287deb186729"
     }
   ],
   "unmapped": {
     "spine/tests/test_projection_revisions.py": "Database regressions for graph and spend validation, isolation, scope and rate windows.",
     "spine/verification/m8qi/FL-160.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "spine/verification/m8qi/SHA256SUMS": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/impacted.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "spine/verification/m8qi/ledger-report.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record."
+    "spine/verification/m8qi/ledger-report.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "spine/verification/m8qi/impacted.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
