@@ -873,6 +873,7 @@ async def test_pins_bypass_threshold_and_budget_and_regular_ties_use_memory_id(
     ]
     assert [event.memory_id for event in budget_cuts] == regular_ids[2:]
     assert all(event.outcome == "budget_cut" for event in budget_cuts)
+    assert all(head.updated_at == same_timestamp for head in heads.values())
     assert all(heads[memory_id].revision == 1 for memory_id in pin_ids)
     assert all(heads[memory_id].stats["injections"] == 1 for memory_id in pin_ids)
     assert all(heads[memory_id].revision == 1 for memory_id in regular_ids[:2])
@@ -934,6 +935,7 @@ async def test_budget_skip_continues_to_lower_scoring_candidate(
         )
     assert high is not None and lower is not None
     assert (high.revision, high.stats["injections"]) == (1, 0)
+    assert lower.updated_at == timestamp
     assert (lower.revision, lower.stats["injections"]) == (1, 1)
     assert [(event.memory_id, event.shown_as, event.outcome) for event in events] == [
         (high_id, "near_miss", None),
@@ -1226,9 +1228,11 @@ async def test_concurrent_threads_do_not_lose_injection_counts(
     updates; this prevents drift in the per-message injection transaction contract.
     """
     memory_id = UUID(int=350)
+    edited_at = datetime.now(UTC) - timedelta(days=1)
     await _insert_memory(
         memory_session_factory,
         memory_id=memory_id,
+        updated_at=edited_at,
         label="Shared candidate",
         body="selected by both threads",
         embedding=basis_vector(0),
@@ -1266,6 +1270,7 @@ async def test_concurrent_threads_do_not_lose_injection_counts(
             .where(InjectionEvent.memory_id == memory_id)
         )
     assert head is not None
+    assert head.updated_at == edited_at
     assert (head.revision, head.stats["injections"], revisions, events) == (1, 2, 1, 2)
     assert datetime.fromisoformat(head.stats["last_injected_at"]) == max(
         datetime.fromisoformat(payload["snapshot_ts"]) for payload in payloads

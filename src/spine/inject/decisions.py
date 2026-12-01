@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
@@ -27,7 +27,7 @@ from spine.db.memory import (
     MemoryUnitChanges,
     MemoryUnitSnapshot,
     cas_update_memory_unit,
-    record_injection,
+    write_injection_stats,
 )
 from spine.db.models import InjectionEvent, MemoryUnit, ScorerConfig, Thread
 from spine.ids import mint_ulid
@@ -256,7 +256,13 @@ class DecisionService:
                     if current is None:
                         raise DecisionStateError(f"memory {memory_id} does not exist")
                     if desired == "added_back":
-                        await record_injection(session, memory_id, current.stats, commit_ts)
+                        stats = await write_injection_stats(
+                            session,
+                            memory_id,
+                            _increment_stat(current.stats, "injections"),
+                            commit_ts,
+                        )
+                        snapshots[memory_id] = replace(current, stats=stats)
                         continue
                     changes = _commit_head_changes(
                         current,

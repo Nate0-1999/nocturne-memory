@@ -15,7 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spine.contracts import MemoryAllocation, MemoryFeatures, PrepareResponse, ScoredMemoryCard
-from spine.db.memory import record_injection
+from spine.db.memory import write_injection_stats
 from spine.db.models import (
     InjectionEvent,
     MemoryRevision,
@@ -270,8 +270,14 @@ class PrepareService:
                 injection_id = uuid4()
                 for card in sorted(selection.injected, key=lambda item: item.candidate.memory_id):
                     candidate = card.candidate
-                    await record_injection(
-                        session, candidate.memory_id, candidate.stats, snapshot_ts
+                    count = candidate.stats.get("injections", 0)
+                    if isinstance(count, bool) or not isinstance(count, int):
+                        raise ScorerConfigurationError("memory stats.injections must be an integer")
+                    await write_injection_stats(
+                        session,
+                        candidate.memory_id,
+                        {**candidate.stats, "injections": count + 1},
+                        snapshot_ts,
                     )
                 event_values = await _insert_events(
                     session,

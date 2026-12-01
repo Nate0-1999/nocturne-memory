@@ -940,13 +940,18 @@ class MemoryService:
             async with session.begin():
                 if is_reinforcement:
                     # Counting a prompt can change stats while the body is being embedded.
-                    stats = dict(
-                        await session.scalar(
+                    locked = (
+                        await session.execute(
                             select(MemoryUnit.stats)
                             .where(MemoryUnit.id == command.memory_id)
                             .with_for_update()
                         )
-                    )
+                    ).one_or_none()
+                    if locked is None:
+                        raise MemoryNotFoundError(command.memory_id)
+                    if not isinstance(locked.stats, dict):
+                        raise RuntimeError("memory reinforcement stats are invalid")
+                    stats = dict(locked.stats)
                     reinforcement_count = stats.get("reinforcements", 0)
                     if (
                         isinstance(reinforcement_count, bool)

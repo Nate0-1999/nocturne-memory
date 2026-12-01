@@ -180,20 +180,26 @@ class MemoryLineageError(RuntimeError):
         )
 
 
-async def record_injection(
-    session: AsyncSession, memory_id: UUID, stats: Mapping[str, Any], injected_at: datetime
-) -> None:
-    """Count use under the caller's repeatable-read snapshot or row lock."""
-    count = stats.get("injections", 0)
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-        raise ValueError("memory stats.injections must be a nonnegative integer")
-    await session.execute(
-        update(MemoryUnit.__table__)
-        .where(MemoryUnit.id == memory_id)
-        .values(
-            stats={**stats, "injections": count + 1, "last_injected_at": injected_at.isoformat()}
-        )
+async def write_injection_stats(
+    session: AsyncSession, memory_id: UUID, stats: dict[str, Any], injected_at: datetime
+) -> dict[str, Any]:
+    """Persist counted stats from a repeatable-read snapshot or locked head."""
+    previous = stats.get("last_injected_at")
+    if isinstance(previous, str):
+        try:
+            timestamp = datetime.fromisoformat(previous)
+        except ValueError:
+            pass  # A fresh sample replaces an unreadable legacy timestamp.
+        else:
+            if timestamp.tzinfo is not None:
+                injected_at = max(timestamp, injected_at)
+    stats = {**stats, "last_injected_at": injected_at.isoformat()}
+    result = await session.execute(
+        update(MemoryUnit.__table__).where(MemoryUnit.id == memory_id).values(stats=stats)
     )
+    if result.rowcount == 0:
+        raise MemoryUnitNotFoundError(memory_id)
+    return stats
 
 
 async def cas_update_memory_unit(
