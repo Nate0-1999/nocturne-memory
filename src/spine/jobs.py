@@ -52,6 +52,17 @@ class WorkflowDefinition(BaseModel):
     allow: list[str] = []
     bundle: BundleRecord | None = None
 
+    def check_request_scope(self) -> None:
+        if self.request_timeout_seconds:
+            if self.memory_scope != "none":
+                raise ValueError(
+                    "Set memory_scope to none. Unattended requests cannot pause for memory review."
+                )
+            if self.allow or self.bundle:
+                raise ValueError(
+                    "Text-only requests cannot use unattended wall grants or a tool bundle."
+                )
+
     @field_validator("allow")
     @classmethod
     def boundary_classes(cls, value: list[str]) -> list[str]:
@@ -97,6 +108,11 @@ class SaveJob(BaseModel):
     enabled: bool = True
     trigger_cursor: str | None = None
 
+    @model_validator(mode="after")
+    def confirm_supported_request_scope(self):
+        self.definition.check_request_scope()
+        return self
+
 
 class ClaimJob(BaseModel):
     principal_id: str
@@ -108,6 +124,13 @@ class ClaimJob(BaseModel):
     trigger_cursor: str | None = None
     manual: bool = False
     request_text: str | None = Field(default=None, min_length=1)
+
+    @field_validator("request_text")
+    @classmethod
+    def nonblank_request(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Enter request text.")
+        return value
 
 
 class FinishJob(BaseModel):

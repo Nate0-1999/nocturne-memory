@@ -129,6 +129,7 @@ async def test_request_replay_preserves_input_deadline_and_saved_revision(memory
         "budget_usd": "1",
         "exit_condition": "true",
         "request_timeout_seconds": 30,
+        "memory_scope": "none",
     }
     path = f"/v1/jobs/{job_id}"
     assert (
@@ -145,6 +146,9 @@ async def test_request_replay_preserves_input_deadline_and_saved_revision(memory
         "expected_revision": 1,
         "manual": True,
     }
+    assert (
+        await memory_client.post(path + "/runs", json={**body, "request_text": "  "})
+    ).status_code == 422
     run = (await memory_client.post(path + "/runs", json=body)).json()
     assert run["request"]["input"] == body["request_text"]
     assert run["request"]["sender"] == owner["principal_id"]
