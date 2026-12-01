@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from spine.m2k.contracts import (
     ActivateScorerConfigRequest,
@@ -39,8 +39,15 @@ _RESPONSES = {
 async def memory_graph(
     body: MemoryGraphQuery,
     request: Request,
-) -> MemoryGraphSnapshot:
-    return await _service(request).memory_graph(body)
+    response: Response,
+) -> MemoryGraphSnapshot | Response:
+    known = request.headers.get("x-nocturne-revision")
+    revision, as_of, snapshot = await _service(request).read_graph(body, known)
+    if snapshot is None:
+        return Response(status_code=204, headers={"X-Nocturne-As-Of": as_of.isoformat()})
+    if revision is not None:
+        response.headers["X-Nocturne-Revision"] = revision
+    return snapshot
 
 
 @router.post(
