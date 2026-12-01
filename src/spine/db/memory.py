@@ -180,6 +180,22 @@ class MemoryLineageError(RuntimeError):
         )
 
 
+async def record_injection(
+    session: AsyncSession, memory_id: UUID, stats: Mapping[str, Any], injected_at: datetime
+) -> None:
+    """Count use under the caller's repeatable-read snapshot or row lock."""
+    count = stats.get("injections", 0)
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise ValueError("memory stats.injections must be a nonnegative integer")
+    await session.execute(
+        update(MemoryUnit.__table__)
+        .where(MemoryUnit.id == memory_id)
+        .values(
+            stats={**stats, "injections": count + 1, "last_injected_at": injected_at.isoformat()}
+        )
+    )
+
+
 async def cas_update_memory_unit(
     session: AsyncSession,
     command: CasUpdate,

@@ -353,7 +353,7 @@ async def test_prepare_commit_replays_gate_and_prepare_updates_only_injected(
     filtered_ids = [UUID(int=value) for value in (103, 104, 105)]
     injected_updated_at = now - timedelta(days=14)
     human_edit_at = now - timedelta(days=7)
-    root_uid = await _insert_memory(
+    await _insert_memory(
         memory_session_factory,
         memory_id=injected_id,
         label="Plan",
@@ -541,23 +541,16 @@ async def test_prepare_commit_replays_gate_and_prepare_updates_only_injected(
         "alpha",
     )
     assert injected_head is not None and near_head is not None
-    assert injected_head.revision == 2
+    assert injected_head.revision == 1
+    assert injected_head.updated_at == injected_updated_at
     assert injected_head.stats["injections"] == 1
     assert datetime.fromisoformat(injected_head.stats["last_injected_at"]) == snapshot_ts
     assert near_head.revision == 1
     assert near_head.stats == DEFAULT_STATS
     assert [(revision.memory_id, revision.revision) for revision in revisions] == [
         (injected_id, 1),
-        (injected_id, 2),
         (near_id, 1),
     ]
-    system_revision = revisions[1]
-    assert system_revision.parent_uid == root_uid
-    assert (system_revision.editor, system_revision.origin_machine_id, system_revision.reason) == (
-        "system:inject",
-        "machine-1",
-        "inject/prepare",
-    )
 
     commit = _assert_json(
         await memory_client.post(
@@ -880,9 +873,9 @@ async def test_pins_bypass_threshold_and_budget_and_regular_ties_use_memory_id(
     ]
     assert [event.memory_id for event in budget_cuts] == regular_ids[2:]
     assert all(event.outcome == "budget_cut" for event in budget_cuts)
-    assert all(heads[memory_id].revision == 2 for memory_id in pin_ids)
+    assert all(heads[memory_id].revision == 1 for memory_id in pin_ids)
     assert all(heads[memory_id].stats["injections"] == 1 for memory_id in pin_ids)
-    assert all(heads[memory_id].revision == 2 for memory_id in regular_ids[:2])
+    assert all(heads[memory_id].revision == 1 for memory_id in regular_ids[:2])
     assert all(heads[memory_id].stats["injections"] == 1 for memory_id in regular_ids[:2])
     assert all(heads[memory_id].revision == 1 for memory_id in regular_ids[2:])
     assert all(heads[memory_id].stats == DEFAULT_STATS for memory_id in regular_ids[2:])
@@ -941,7 +934,7 @@ async def test_budget_skip_continues_to_lower_scoring_candidate(
         )
     assert high is not None and lower is not None
     assert (high.revision, high.stats["injections"]) == (1, 0)
-    assert (lower.revision, lower.stats["injections"]) == (2, 1)
+    assert (lower.revision, lower.stats["injections"]) == (1, 1)
     assert [(event.memory_id, event.shown_as, event.outcome) for event in events] == [
         (high_id, "near_miss", None),
         (high_id, "budget_cut", "budget_cut"),
@@ -1224,12 +1217,12 @@ async def test_unstamped_thread_requires_exact_identity_before_stamping(
     assert stamped.snapshot_ts == datetime.fromisoformat(accepted["snapshot_ts"])
 
 
-async def test_concurrent_threads_do_not_lose_injection_cas_updates(
+async def test_concurrent_threads_do_not_lose_injection_counts(
     memory_client: AsyncClient,
     embedding_provider: ScriptedEmbeddingProvider,
     memory_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """A-030 is defended by verifying that concurrent threads do not lose injection cas
+    """A-030 is defended by verifying that concurrent threads do not lose injection
     updates; this prevents drift in the per-message injection transaction contract.
     """
     memory_id = UUID(int=350)
@@ -1273,7 +1266,10 @@ async def test_concurrent_threads_do_not_lose_injection_cas_updates(
             .where(InjectionEvent.memory_id == memory_id)
         )
     assert head is not None
-    assert (head.revision, head.stats["injections"], revisions, events) == (3, 2, 3, 2)
+    assert (head.revision, head.stats["injections"], revisions, events) == (1, 2, 1, 2)
+    assert datetime.fromisoformat(head.stats["last_injected_at"]) == max(
+        datetime.fromisoformat(payload["snapshot_ts"]) for payload in payloads
+    )
 
 
 async def test_prepare_reads_one_frozen_database_snapshot(

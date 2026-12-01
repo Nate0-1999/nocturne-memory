@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import PurePath
@@ -872,7 +871,6 @@ class MemoryService:
                         select(
                             MemoryUnit.principal_id,
                             MemoryUnit.body,
-                            MemoryUnit.stats,
                         ).where(MemoryUnit.id == command.memory_id)
                     )
                 )
@@ -938,20 +936,26 @@ class MemoryService:
             change_values["pin"] = command.pin
         if _provided(command.status):
             change_values["status"] = command.status
-        if is_reinforcement:
-            stats = deepcopy(current["stats"])
-            reinforcement_count = stats.get("reinforcements", 0)
-            if (
-                isinstance(reinforcement_count, bool)
-                or not isinstance(reinforcement_count, int)
-                or reinforcement_count < 0
-            ):
-                raise RuntimeError("memory reinforcement count is invalid")
-            stats["reinforcements"] = reinforcement_count + 1
-            change_values["stats"] = stats
-
         async with self._session_factory() as session:
             async with session.begin():
+                if is_reinforcement:
+                    # Counting a prompt can change stats while the body is being embedded.
+                    stats = dict(
+                        await session.scalar(
+                            select(MemoryUnit.stats)
+                            .where(MemoryUnit.id == command.memory_id)
+                            .with_for_update()
+                        )
+                    )
+                    reinforcement_count = stats.get("reinforcements", 0)
+                    if (
+                        isinstance(reinforcement_count, bool)
+                        or not isinstance(reinforcement_count, int)
+                        or reinforcement_count < 0
+                    ):
+                        raise RuntimeError("memory reinforcement count is invalid")
+                    stats["reinforcements"] = reinforcement_count + 1
+                    change_values["stats"] = stats
                 try:
                     snapshot = await cas_update_memory_unit(
                         session,

@@ -410,7 +410,7 @@ async def test_commit_mixed_gate_decisions_render_frozen_and_return_current_wron
         None,
     ]
     assert (heads[memory_ids[0]].stats["removals"], heads[memory_ids[0]].revision) == (1, 2)
-    assert (heads[memory_ids[1]].stats["injections"], heads[memory_ids[1]].revision) == (1, 2)
+    assert (heads[memory_ids[1]].stats["injections"], heads[memory_ids[1]].revision) == (1, 1)
     assert datetime.fromisoformat(heads[memory_ids[1]].stats["last_injected_at"]) > datetime(
         2026, 1, 2, 3, 4, 5, tzinfo=UTC
     )
@@ -433,7 +433,6 @@ async def test_commit_mixed_gate_decisions_render_frozen_and_return_current_wron
             "machine-gate",
             _ulid(memory_ids[0].int),
         ),
-        memory_ids[1]: ("inject/commit:added_back", "machine-gate", _ulid(memory_ids[1].int)),
         memory_ids[3]: (
             "inject/commit:removed:wrong",
             "machine-gate",
@@ -804,7 +803,7 @@ async def test_commit_validation_and_concurrent_retry_are_atomic(
     assert [event.outcome for event in events] == ["removed:not_relevant", "added_back"]
     assert injected is not None and near is not None
     assert (injected.stats["removals"], injected.revision) == (1, 2)
-    assert (near.stats["injections"], near.revision) == (1, 2)
+    assert (near.stats["injections"], near.revision) == (1, 1)
 
 
 async def test_cross_injection_addbacks_serialize_counter_and_last_timestamp(
@@ -900,7 +899,7 @@ async def test_cross_injection_addbacks_serialize_counter_and_last_timestamp(
     assert (head.stats["injections"], head.stats["last_injected_at"], head.revision) == (
         2,
         newer.isoformat(),
-        3,
+        1,
     )
     assert [event.outcome for event in events] == ["added_back", "added_back"]
 
