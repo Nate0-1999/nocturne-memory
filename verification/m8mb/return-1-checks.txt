@@ -50,6 +50,11 @@ FAILED tests/test_commit_feedback_api.py::test_commit_validation_and_concurrent_
 FAILED tests/test_commit_feedback_api.py::test_cross_injection_addbacks_serialize_counter_and_last_timestamp
 3 failed, 12 deselected in 3.69s
 
+r1-nullstats
+NULL_STATS SQL NULL rejected; JSON null HTTP 500 The request could not be completed.
+.
+1 passed in 1.89s
+
 r1-cross
 OBSERVED {"revision": 1, "updated_unchanged": true, "count": 3, "entry_bytes": [["fixture", 184]], "time_features": [1.4181362064648616e-08, 1.4181361306847726e-08, 1.4181361222161875e-08], "stale_before": true, "stale_after": true, "fingerprint_same": true, "launches": 0, "deny": 200, "approve": 200}
 .OVERLAP 200
@@ -132,3 +137,15 @@ precedents: PASS
 
 r1-garden-validate
 Ledger valid: 215 rows; 200 built/partial
+
+r1-garden-verify
+Ledger coverage PASS: 26 required rows; verdicts, screenshots and hashes verified
+
+r1-join-harness
+Ledger coverage PASS: 0 required rows
+
+r1-join-memory
+Ledger coverage PASS: 26 required rows
+
+r1-join-garden
+Ledger coverage PASS: 26 required rows
