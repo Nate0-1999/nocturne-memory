@@ -1,8 +1,9 @@
 """Bearer-protected M2K visualization and scorer-control routes."""
 
+from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from spine.m2k.contracts import (
     ActivateScorerConfigRequest,
@@ -39,7 +40,16 @@ _RESPONSES = {
 async def memory_graph(
     body: MemoryGraphQuery,
     request: Request,
-) -> MemoryGraphSnapshot:
+    response: Response,
+) -> MemoryGraphSnapshot | Response:
+    known = request.headers.get("x-nocturne-revision")
+    if known is not None:
+        revision = await _service(request).graph_revision(body)
+        if known == revision:
+            return Response(
+                status_code=204, headers={"X-Nocturne-As-Of": datetime.now(UTC).isoformat()}
+            )
+        response.headers["X-Nocturne-Revision"] = revision
     return await _service(request).memory_graph(body)
 
 

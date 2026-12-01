@@ -201,6 +201,35 @@ class SpendService:
                         raise SpendEventConflictError(event.event_uid)
         return len(events)
 
+    async def table_revision(
+        self, thread_ids: Sequence[UUID] | None, principal_id: str | None, instant: datetime
+    ) -> str:
+        # Receipts are append-only, including backdated invoices. Count visible lines and
+        # window membership; a clock boundary alone can change an hourly or daily rate.
+        async with self._session_factory() as session:
+            row = (
+                await session.execute(
+                    text("""
+                SELECT count(*), count(*) FILTER (WHERE ts >= :hour),
+                       count(*) FILTER (WHERE ts >= :day),
+                       (SELECT bit_xor(hashtextextended(r::text, 0)) FROM v_spend_rate r
+                        WHERE :whole AND minute BETWEEN :day AND :instant)
+                FROM spend_event WHERE ts <= :instant
+                  AND (CAST(:principal AS text) IS NULL OR principal_id = :principal)
+                  AND (CAST(:ids AS uuid[]) IS NULL OR thread_id = ANY(CAST(:ids AS uuid[])))
+            """),
+                    {
+                        "instant": instant,
+                        "hour": instant - timedelta(hours=1),
+                        "day": instant - timedelta(days=1),
+                        "principal": principal_id,
+                        "ids": thread_ids,
+                        "whole": principal_id is None and thread_ids is None,
+                    },
+                )
+            ).one()
+        return ":".join(map(str, row))
+
     async def table(
         self,
         thread_ids: Sequence[UUID] | None = None,

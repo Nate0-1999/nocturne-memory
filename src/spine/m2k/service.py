@@ -168,6 +168,30 @@ class M2KService:
         self._share_tuning_minimum = 100
         self._retrain_signal_stride = retrain_signal_stride
 
+    async def graph_revision(self, query: MemoryGraphQuery) -> str:
+        # Heads are mutable, revisions and edges append-only. Read row versions and keys,
+        # without fetching a vector or comparing a pair. Include independently written edges.
+        async with self._session_factory() as session:
+            row = (
+                await session.execute(
+                    text("""
+                WITH heads AS MATERIALIZED (
+                    SELECT id, xmin::text AS version FROM memory_unit
+                    WHERE principal_id = :principal AND status NOT IN ('candidate','staged')
+                      AND (CAST(:ids AS uuid[]) IS NULL OR id = ANY(CAST(:ids AS uuid[])))
+                )
+                SELECT (SELECT bit_xor(hashtextextended(id::text || version, 0)) FROM heads),
+                       (SELECT count(*) FROM memory_revision
+                         WHERE memory_id IN (SELECT id FROM heads)),
+                       (SELECT count(*) FROM memory_edge
+                          WHERE from_memory_id IN (SELECT id FROM heads)
+                            AND to_memory_id IN (SELECT id FROM heads))
+            """),
+                    {"principal": query.principal_id, "ids": query.memory_ids},
+                )
+            ).one()
+        return f"{self._graph_edge_sim}:{row[0]}:{row[1]}:{row[2]}"
+
     async def memory_graph(self, query: MemoryGraphQuery) -> MemoryGraphSnapshot:
         async with self._session_factory() as session:
             async with session.begin():

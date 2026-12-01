@@ -1,9 +1,10 @@
 """Authenticated HTTP boundary for receipt ingestion and M3SP's table read."""
 
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from spine.metrics_scope import metrics_principal
 from spine.problems import ProblemJSONResponse, problem_openapi, problem_response
@@ -88,17 +89,26 @@ async def reconcile_spend(
 )
 async def read_spend_table(
     request: Request,
+    response: Response,
     principal_id: Annotated[str, Query(min_length=1)],
     thread_id: Annotated[list[UUID] | None, Query()] = None,
     scope: Literal["principal", "palace", "global", "threads"] = "principal",
-) -> SpendTableSnapshot:
+) -> SpendTableSnapshot | Response:
     """Filter before aggregation; thread selectors never widen principal scope."""
 
     scoped_threads = thread_id if thread_id is not None else ([] if scope == "threads" else None)
     principal = metrics_principal(
         request, principal_id, "palace" if scope == "palace" else "principal"
     )
-    snapshot = await _service(request).table(scoped_threads, principal_id=principal)
+    instant = datetime.now(UTC)
+    known = request.headers.get("x-nocturne-revision")
+    if known is not None:
+        revision = await _service(request).table_revision(scoped_threads, principal, instant)
+        revision += f":{principal_id == request.app.state.settings.owner_principal_id}"
+        if known == revision:
+            return Response(status_code=204, headers={"X-Nocturne-As-Of": instant.isoformat()})
+        response.headers["X-Nocturne-Revision"] = revision
+    snapshot = await _service(request).table(scoped_threads, principal_id=principal, as_of=instant)
     return snapshot.model_copy(
         update={
             "can_record_invoice": (principal_id == request.app.state.settings.owner_principal_id)
