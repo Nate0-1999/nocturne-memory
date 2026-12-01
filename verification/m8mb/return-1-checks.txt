@@ -1,0 +1,151 @@
+r1-main-final
+FAILED tests/test_injection_accounting.py::test_active_proposal_survives_prepare[keyword_repair]
+FAILED tests/test_injection_accounting.py::test_active_proposal_survives_prepare[retire]
+FAILED tests/test_injection_accounting.py::test_active_proposal_survives_prepare[split]
+FAILED tests/test_injection_accounting.py::test_active_proposal_survives_prepare[contradict]
+FAILED tests/test_injection_accounting.py::test_prepare_does_not_hide_staleness
+FAILED tests/test_injection_accounting.py::test_edit_open_before_prepare - As...
+FAILED tests/test_injection_accounting.py::test_palace_trigger_refuses_injection_as_a_change
+FAILED tests/test_injection_accounting.py::test_reinforce_reads_the_locked_head[prepare]
+FAILED tests/test_injection_accounting.py::test_injection_clock_step_back_keeps_latest_use
+FAILED tests/test_injection_accounting.py::test_prepare_preserves_curator_suppression[keep]
+FAILED tests/test_injection_accounting.py::test_prepare_preserves_curator_suppression[pending]
+FAILED tests/test_injection_accounting.py::test_prepare_preserves_curator_suppression[rejected]
+FAILED tests/test_commit_feedback_api.py::test_commit_mixed_gate_decisions_render_frozen_and_return_current_wrong
+FAILED tests/test_commit_feedback_api.py::test_commit_validation_and_concurrent_retry_are_atomic
+FAILED tests/test_commit_feedback_api.py::test_cross_injection_addbacks_serialize_counter_and_last_timestamp
+FAILED tests/test_inject_api.py::test_prepare_commit_replays_gate_and_prepare_updates_only_injected
+FAILED tests/test_inject_api.py::test_pins_bypass_threshold_and_budget_and_regular_ties_use_memory_id
+FAILED tests/test_inject_api.py::test_budget_skip_continues_to_lower_scoring_candidate
+FAILED tests/test_inject_api.py::test_concurrent_threads_do_not_lose_injection_counts
+19 failed, 33 passed, 1 deselected in 14.36s
+
+r1-submitted-final
+FAILED tests/test_injection_accounting.py::test_reinforce_reads_the_locked_head[delete]
+FAILED tests/test_injection_accounting.py::test_existing_count_error_contract[prepare-bad]
+FAILED tests/test_injection_accounting.py::test_existing_count_error_contract[prepare-True]
+FAILED tests/test_injection_accounting.py::test_existing_count_error_contract[prepare--1]
+FAILED tests/test_injection_accounting.py::test_existing_count_error_contract[add_back-bad]
+FAILED tests/test_injection_accounting.py::test_existing_count_error_contract[add_back-True]
+FAILED tests/test_injection_accounting.py::test_existing_count_error_contract[add_back--1]
+FAILED tests/test_injection_accounting.py::test_injection_clock_step_back_keeps_latest_use
+8 failed, 12 passed, 1 deselected in 8.13s
+
+r1-mutation
+FAILED tests/test_injection_accounting.py::test_reinforce_reads_the_locked_head[prepare]
+1 failed in 2.80s
+
+r1-date-mut
+FAILED tests/test_commit_feedback_api.py::test_commit_mixed_gate_decisions_render_frozen_and_return_current_wrong
+FAILED tests/test_commit_feedback_api.py::test_commit_validation_and_concurrent_retry_are_atomic
+FAILED tests/test_commit_feedback_api.py::test_cross_injection_addbacks_serialize_counter_and_last_timestamp
+FAILED tests/test_inject_api.py::test_pins_bypass_threshold_and_budget_and_regular_ties_use_memory_id
+FAILED tests/test_inject_api.py::test_budget_skip_continues_to_lower_scoring_candidate
+FAILED tests/test_inject_api.py::test_concurrent_threads_do_not_lose_injection_counts
+6 failed, 26 deselected in 4.81s
+
+r1-history-mut
+FAILED tests/test_commit_feedback_api.py::test_commit_mixed_gate_decisions_render_frozen_and_return_current_wrong
+FAILED tests/test_commit_feedback_api.py::test_commit_validation_and_concurrent_retry_are_atomic
+FAILED tests/test_commit_feedback_api.py::test_cross_injection_addbacks_serialize_counter_and_last_timestamp
+3 failed, 12 deselected in 3.69s
+
+r1-nullstats
+NULL_STATS SQL NULL rejected; JSON null HTTP 500 The request could not be completed.
+.
+1 passed in 1.89s
+
+r1-cross
+OBSERVED {"revision": 1, "updated_unchanged": true, "count": 3, "entry_bytes": [["fixture", 184]], "time_features": [1.4181362064648616e-08, 1.4181361306847726e-08, 1.4181361222161875e-08], "stale_before": true, "stale_after": true, "fingerprint_same": true, "launches": 0, "deny": 200, "approve": 200}
+.OVERLAP 200
+PERSISTED {'removals': 0, 'citations': 0, 'injections': 1, 'never_kills': 0, 'reinforcements': 1, 'last_injected_at': '2026-12-01T04:41:49.023469+00:00'}
+.CURATION keep new verdicts 0 new cards 0
+.CURATION pending new verdicts 1 new cards 0
+.CURATION rejected new verdicts 1 new cards 0
+.CONTENTION [200, 200] transactions 3 sqlstate ['40001'] revision 1 count 2
+.
+6 passed in 5.78s
+
+r1-historic
+LEGACY_DATE 1.4181362637304338e-08 0.9999999616368027 stale after upgrade False
+HISTORY [(1, 'fixture', 'Verify the wheel.'), (2, 'system:inject', 'Verify the wheel.'), (3, 'patch-editor', 'Verify the wheel and its checksum.')]
+.
+1 passed in 1.86s
+
+r1-legacy
+HISTORY [(1, 'fixture', 'Verify the wheel.'), (2, 'system:inject', 'Verify the wheel.'), (3, 'patch-editor', 'Verify the wheel and its checksum.')]
+.
+1 passed in 2.87s
+
+r1-measure
+GRAPH 1 905 23.4 ms
+STORAGE 48 5000 [1204224, 491520, 2174976, 224] json/gzip 1808340 55693
+STORAGE 256 5000 [2310144, 491520, 3218040, 432] json/gzip 2848340 64305
+STORAGE 1024 5000 [6864896, 491520, 7069304, 1200] json/gzip 6688339 83800
+GRAPH 5001 2270231 73.1 ms
+.
+1 passed in 2.67s
+
+r1-memory-suite
+SKIPPED [1] tests/test_unbuilt_rules.py:6: r11-2: shared Palaces and revocable principal grants are horizon work
+SKIPPED [1] tests/test_unbuilt_rules.py:12: r9-9: worker/local cost stores have not converged into the spend ledger
+382 passed, 2 skipped in 71.89s (0:01:11)
+
+r1-harness-suite
+FAILED tests/test_m2ux4_themes.py::test_retained_theme_pixels_meet_stability_emulation_and_shine_bounds
+FAILED tests/test_m2ux5_plate_press.py::test_second_real_image_yields_a_lawful_named_colorway
+FAILED tests/test_onboarding.py::test_remote_up_starts_only_the_daemon_and_opens_the_browser
+FAILED tests/test_onboarding.py::test_remote_doctor_checks_spine_journal_and_disk_without_local_database
+FAILED tests/test_pydantic_harness_toolset.py::test_worktree_worker_creates_a_folder_and_commits_without_touching_parent
+5 failed, 2091 passed, 4 skipped, 4 deselected, 3 warnings in 108.20s (0:01:48)
+
+r1-web-lint
+> harness-web@0.1.0 lint
+> eslint .
+
+r1-web-unit
+ℹ tests 213
+ℹ pass 213
+ℹ fail 0
+
+r1-web-build
+✓ built in 493ms
+
+r1-canon
+UI canon PASS: packaged heartbeat, fixture curtain, sweep v2, live controls, human numbers, Stage, and SYM13 recipe
+
+r1-memory-checks
+All checks passed!
+Product rules: PASS
+test motivation check passed: 279 tests, 0 grandfathered
+
+r1-harness-checks
+All checks passed!
+Product rules: PASS
+Guard citations: PASS
+test motivation check passed: 1109 tests, 0 grandfathered
+
+r1-garden-suite
+Ran 47 tests in 45.713s
+OK
+
+r1-garden-rules
+freeze: PASS
+adrs: PASS
+seeds: PASS
+precedents: PASS
+
+r1-garden-validate
+Ledger valid: 215 rows; 200 built/partial
+
+r1-garden-verify
+Ledger coverage PASS: 26 required rows; verdicts, screenshots and hashes verified
+
+r1-join-harness
+Ledger coverage PASS: 0 required rows
+
+r1-join-memory
+Ledger coverage PASS: 26 required rows
+
+r1-join-garden
+Ledger coverage PASS: 26 required rows
