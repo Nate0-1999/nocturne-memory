@@ -7,12 +7,12 @@
     {
       "repo": "spine",
       "base": "17a6b629730f5f24cf95d001669b284c869d16de",
-      "head": "17a6b629730f5f24cf95d001669b284c869d16de"
+      "head": "d3fb18abd8573d528c5d92ababa635a0e8fb7010"
     }
   ],
   "unmapped": {
-    "spine/verification/m8ph/ledger-report.json": "Evidence-only Memory twin for the three-repository join.",
-    "spine/verification/m8ph/SHA256SUMS": "Digest of the Memory coverage declaration."
+    "spine/verification/m8ph/SHA256SUMS": "Digest of the Memory coverage declaration.",
+    "spine/verification/m8ph/ledger-report.json": "Evidence-only Memory twin for the three-repository join."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {},
