@@ -6,8 +6,8 @@
   "diffs": [
     {
       "repo": "spine",
-      "base": "aba772c303a0c87874bab9255c8397fdfed84fe9",
-      "head": "adf6747cf71cb198b149f69c1f38d91d225f758e"
+      "base": "417412f4eda56a7f99e4f85f925ce370a3cc412c",
+      "head": "64dfeffb372a5d904048f982cdb35865301b9527"
     }
   ],
   "unmapped": {
@@ -19,14 +19,7 @@
     "spine/tests/test_jobs.py": "Regression tests for request admission, manager tools, turn isolation, settlement or the rendered proof.",
     "spine/tests/test_m2n_migrations.py": "Regression tests for request admission, manager tools, turn isolation, settlement or the rendered proof.",
     "spine/tests/test_migration.py": "Regression tests for request admission, manager tools, turn isolation, settlement or the rendered proof.",
-    "spine/verification/m8wa/FL-162.png": "M8WA walk evidence, row disposition or check output.",
-    "spine/verification/m8wa/FL-164.png": "M8WA walk evidence, row disposition or check output.",
-    "spine/verification/m8wa/FL-167.png": "M8WA walk evidence, row disposition or check output.",
-    "spine/verification/m8wa/FL-169.png": "M8WA walk evidence, row disposition or check output.",
     "spine/verification/m8wa/FL-182.png": "M8WA walk evidence, row disposition or check output.",
-    "spine/verification/m8wa/FL-183.png": "M8WA walk evidence, row disposition or check output.",
-    "spine/verification/m8wa/FL-185.png": "M8WA walk evidence, row disposition or check output.",
-    "spine/verification/m8wa/FL-207.png": "M8WA walk evidence, row disposition or check output.",
     "spine/verification/m8wa/SHA256SUMS": "M8WA walk evidence, row disposition or check output.",
     "spine/verification/m8wa/ledger-report.json": "M8WA walk evidence, row disposition or check output.",
     "spine/verification/m8wa/look-first.json": "M8WA walk evidence, row disposition or check output."
@@ -37,37 +30,29 @@
       "label": "Client and cloud versions stay sync-locked or backward compatible, following industry practice, so version differences feel seamless.",
       "walk": "Start a client whose version differs from the cloud Palace's; it either keeps working or refuses with a plain version message.",
       "protected": true,
-      "verdict": "FAIL",
-      "screenshot": "",
-      "flag": "F086",
-      "observed": "Outside the two-note request walk. Required independent observation: Start a client whose version differs from the cloud Palace's; it either keeps working or refuses with a plain version message."
+      "verdict": "OUTSIDE-WALK",
+      "observed": "M4MS: A differently versioned public client ran against cloud Memory."
     },
     "FL-162": {
       "label": "Easy onboarding from a single splash repo, needing only two secrets: a GCP credential and an OpenRouter key.",
       "walk": "On a fresh machine, follow the splash repo's install steps; you are asked for a GCP credential and an OpenRouter key and nothing else before the app comes up.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "",
-      "flag": "F086",
-      "observed": "Outside the two-note request walk. Required independent observation: On a fresh machine, follow the splash repo's install steps; you are asked for a GCP credential and an OpenRouter key and nothing else before the app comes up."
+      "verdict": "OUTSIDE-WALK",
+      "observed": "M3OB: Public install and native startup were walked with a fresh disposable machine identity on the existing physical host."
     },
     "FL-164": {
       "label": "Local mode with no internet, cloud mode, and a way to mirror our cloud setup into your own provider.",
       "walk": "M3WF fixture (harness/verification/m3wf/README.md): Start the Harness with the network off and send one message; the reply arrives and the memory lands in the local palace.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "",
-      "flag": "F086",
-      "observed": "Outside the two-note request walk. Required independent observation: M3WF fixture (harness/verification/m3wf/README.md): Start the Harness with the network off and send one message; the reply arrives and the memory lands in the local palace."
+      "verdict": "OUTSIDE-WALK",
+      "observed": "M3OB: Local chat and embeddings saved and recalled memory with external networking denied."
     },
     "FL-167": {
       "label": "One obvious start command with an update prompt; update, deploy, launch and doctor as one or two commands.",
       "walk": "M3WF fixture (harness/verification/m3wf/README.md): Run the one start command when a newer release exists; it offers the update, then launches.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "",
-      "flag": "F086",
-      "observed": "Outside the two-note request walk. Required independent observation: M3WF fixture (harness/verification/m3wf/README.md): Run the one start command when a newer release exists; it offers the update, then launches."
+      "verdict": "OUTSIDE-WALK",
+      "observed": "M3W5B: The start command offered the paired upgrade and preserved the home."
     },
     "FL-182": {
       "label": "Agent workflows that are programmable, so making agents do work is extremely easy.",
@@ -82,28 +67,22 @@
       "label": "Agent workflows can be set up on cron jobs.",
       "walk": "Put a workflow on a cron schedule; it fires at the scheduled time.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "",
-      "flag": "F086",
-      "observed": "Outside the two-note request walk. Required independent observation: Put a workflow on a cron schedule; it fires at the scheduled time."
+      "verdict": "OUTSIDE-WALK",
+      "observed": "M8XB: The UTC clock fired the saved schedule at the recorded time."
     },
     "FL-185": {
       "label": "Managed agents, local or in the cloud, with the best way to do this still to be thought through.",
       "walk": "The local half has its shape, the workflow bundle (M7WB): save a bundle folder that carries a skill, a tool and a cron line; the local daemon runs it on its schedule with nobody steering, its tool running with its vault key, and the Jobs module shows the bundle's digest and each run's outcome. The cloud half — the same bundle pushed to a stage and a prod host — is FL-180 (M7TG).",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "",
-      "flag": "F086",
-      "observed": "Outside the two-note request walk. Required independent observation: The local half has its shape, the workflow bundle (M7WB): save a bundle folder that carries a skill, a tool and a cron line; the local daemon runs it on its schedule with nobody steering, its tool running with its vault key, and the Jobs module shows the bundle's digest and each run's outcome. The cloud half — the same bundle pushed to a stage and a prod host — is FL-180 (M7TG)."
+      "verdict": "OUTSIDE-WALK",
+      "observed": "M8SA: A saved local skill, sealed tool and cron bundle ran unattended and produced a recorded outcome."
     },
     "FL-207": {
       "label": "A workflow is a folder — the bundle: its recipe, its skills, its tools and the names of its keys — that checks, packs to one archive with a digest, and saves as a job carrying that digest.",
       "walk": "`nocturne workflow new <folder>` makes the folder. Add a SKILL.md folder under .agents/skills, an executable under tools, a key name in keys.example and a cron line in workflow.json. `nocturne workflow check <folder>` refuses until the vault holds the named key, then lists the tool with its --help line, the key name and the digest. `nocturne workflow pack <folder>` from two different folders writes the same .tar bytes, whose sha256 is the digest. `nocturne jobs save <folder>` records the digest on the job; the Jobs module's row reads 'bundle <digest head>' and its detail shows the digest, the tools and the key names (names only). The run's tool inventory lists the bundle's skill.",
       "protected": false,
-      "verdict": "FAIL",
-      "screenshot": "",
-      "flag": "F086",
-      "observed": "Outside the two-note request walk. Required independent observation: `nocturne workflow new <folder>` makes the folder. Add a SKILL.md folder under .agents/skills, an executable under tools, a key name in keys.example and a cron line in workflow.json. `nocturne workflow check <folder>` refuses until the vault holds the named key, then lists the tool with its --help line, the key name and the digest. `nocturne workflow pack <folder>` from two different folders writes the same .tar bytes, whose sha256 is the digest. `nocturne jobs save <folder>` records the digest on the job; the Jobs module's row reads 'bundle <digest head>' and its detail shows the digest, the tools and the key names (names only). The run's tool inventory lists the bundle's skill."
+      "verdict": "OUTSIDE-WALK",
+      "observed": "M8SA: The workflow creation and save included the skill folder, executable tool, key name and cron line."
     }
   },
   "not_run": {
