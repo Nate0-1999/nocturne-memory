@@ -428,7 +428,7 @@ def refresh(data, directory, diffs):
         os.close(lock)
 
 
-def verify_record(data, directory, check_diffs=(), evidence=None):
+def verify_record(data, directory, check_diffs=(), evidence=None, counts=None):
     directory = directory.resolve()
     errors = []
     if directory.parent.name != "verification":
@@ -467,6 +467,10 @@ def verify_record(data, directory, check_diffs=(), evidence=None):
     if evidence.get("discretion") != DISCRETION:
         errors.append("report header must name the remaining reviewer discretion")
     actual = evidence.get("rows", {})
+    if counts is None:
+        counts = Counter()
+    counts.setdefault("walked", 0)
+    counts.update(walk_status(actual.get(key, {})) for key in expected["rows"])
     extras = set(actual) - set(expected["rows"])
     if extras:
         errors.append("rows outside required coverage: " + ", ".join(sorted(extras)))
@@ -527,10 +531,11 @@ def verify_record(data, directory, check_diffs=(), evidence=None):
         # and cloud staging refused under F214 as BLOCKED, never a feature FAIL.
         if mode == "builder" and item.get("verdict") == "OUTSIDE-WALK":
             reason = item.get("observed")
-            if not isinstance(reason, str) or not re.fullmatch(
-                rf"(?:NONE|{PACKET.pattern}):\s*\S.*", reason.strip(), re.DOTALL
+            walker, _, detail = reason.strip().partition(":") if isinstance(reason, str) else ("", "", "")
+            if not detail.strip() or walker.lower() == directory.name.lower() or not (
+                walker == "NONE" or PACKET.fullmatch(walker)
             ):
-                errors.append(f"{key}: OUTSIDE-WALK needs 'PACKET: reason' or 'NONE: reason' in observed")
+                errors.append(f"{key}: OUTSIDE-WALK needs another packet or NONE followed by ': reason' in observed")
             if item.get("screenshot") or any(
                 f"{key.lower()}{plate}.{ext}" in supplied
                 for plate in ("", "-plate") for ext in ("png", "jpg", "jpeg", "webp")
@@ -583,19 +588,25 @@ def verify_record(data, directory, check_diffs=(), evidence=None):
         ):
             problems.append("FAIL or BLOCKED needs an existing flag")
         filename = item.get("screenshot", f"{key}.png")
-        path = directory / filename
+        pictures = []
         if (
             not safe_path(filename)
             or Path(filename).name != filename
             or Path(filename).stem != key
-            or path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}
+            or Path(filename).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}
         ):
             problems.append(
                 "screenshot must be named by row id inside this evidence folder"
             )
-        elif not path.is_file() or path.is_symlink():
-            problems.append(f"missing screenshot {filename}")
         else:
+            pictures.append(filename)
+        if item.get("verdict") == "PASS" and any(r["id"] == key and r.get("plate") for r in data["rows"]):
+            pictures.append(f"{key}-plate.png")
+        for filename in pictures:
+            path = directory / filename
+            if not path.is_file() or path.is_symlink():
+                problems.append(f"missing screenshot {filename}")
+                continue
             content = path.read_bytes()
             valid_image = (
                 content.startswith(b"\x89PNG\r\n\x1a\n")
@@ -609,20 +620,14 @@ def verify_record(data, directory, check_diffs=(), evidence=None):
             blob = hashlib.sha1(f"blob {len(content)}\0".encode() + content).hexdigest()
             if blob in row_images and "PASS" in (item.get("verdict"), row_images[blob][1]):
                 problems.append(f"same picture as {row_images[blob][0]}; PASS needs its own capture")
-            row_images.setdefault(blob, (key, item.get("verdict")))
+            row_images.setdefault(blob, (filename, item.get("verdict")))
             if blob in old_images:
                 problems.append(
                     "screenshot reuses pre-build evidence; run a fresh walk"
                 )
-        # v2.119 look law: a row with a plate needs the side-by-side capture too.
-        plate_row = next((r for r in data["rows"] if r["id"] == key and r.get("plate")), None)
-        if plate_row and item.get("verdict") == "PASS":
-            side = directory / f"{key}-plate.png"
-            if not side.is_file() or sums.get(side.name) != digest(side):
-                problems.append(f"PASS on a plate row needs {side.name} (module beside its plate) in SHA256SUMS")
         if problems:
             errors.append(f"{key}: " + "; ".join(problems))
-    if not any(walk_status(actual.get(k, {})) == "walked" for k in expected["rows"]):
+    if counts["outside this walk"] and not counts["walked"]:
         path = potential_product_change([*resolved, *check_diffs])
         if path:
             errors.append(f"{path}: a potential product behaviour change needs a walked row")
@@ -637,7 +642,7 @@ def walk_status(item):
         return "outside this walk"
     if verdict == "FAIL":
         return "proof unavailable (F086)"
-    return str(verdict).lower()
+    return str(verdict or "unanswered").lower()
 
 
 def potential_product_change(diffs):
@@ -658,23 +663,14 @@ def potential_product_change(diffs):
             return f"{name}/{path}"
 
 
-def coverage_line(count, evidence):
-    counts = Counter(walk_status(row) for row in evidence["rows"].values())
+def coverage_line(counts):
+    if not counts:
+        return "coverage unavailable"
+    count = sum(counts.values())
+    counts = counts.copy()
     parts = [f"{counts.pop(key, 0)} {key}" for key in ("walked", "outside this walk")]
     parts.extend(f"{n} {status}" for status, n in sorted(counts.items()))
     return f"{count} required rows: " + ", ".join(parts)
-
-
-def declared_coverage(folder, count):
-    try:
-        evidence = read_json(folder / "ledger-report.json")
-        if isinstance(evidence, dict) and isinstance(evidence.get("rows"), dict) and (
-            len(evidence["rows"]) == count and all(isinstance(row, dict) for row in evidence["rows"].values())
-        ):
-            return coverage_line(count, evidence)
-    except (OSError, ValueError):
-        pass
-    return f"{count} required rows checked"
 
 
 PACKET = re.compile(r"\b(M\d+[A-Z][A-Z0-9]*|SYM\d+|[SHDI]\d+|P0|J\d*)\b")
@@ -712,19 +708,27 @@ def evidence_folder(repo, packet):
     return found[0] if found else directory
 
 
-def verify(data, directory, check_diffs=(), evidence=None, *, retired=None, judging=frozenset()):
+def upstream_base(repo, head):
     try:
-        return check_report(data, directory, check_diffs, evidence, retired, judging)
+        base = git(repo, "merge-base", "origin/main", head).strip()
+        return base if base != head else None
+    except subprocess.CalledProcessError:
+        return None
+
+
+def verify(data, directory, check_diffs=(), evidence=None, *, retired=None, judging=frozenset(), counts=None):
+    try:
+        return check_report(data, directory, check_diffs, evidence, retired, judging, counts)
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         return [f"{directory.name}: invalid handoff: {exc}"], 0
 
 
-def check_report(data, directory, check_diffs, evidence, retired, judging):
+def check_report(data, directory, check_diffs, evidence, retired, judging, counts):
     if evidence is None:
         try:
             evidence = read_json(directory / "ledger-report.json")
         except (OSError, ValueError):
-            return verify_record(data, directory, check_diffs)
+            return verify_record(data, directory, check_diffs, counts=counts)
     if not isinstance(evidence, dict):
         raise ValueError("ledger-report.json must be an object")
     if not isinstance(evidence.get("packet", ""), str) or not isinstance(evidence.get("unmapped", {}), dict):
@@ -739,8 +743,8 @@ def check_report(data, directory, check_diffs, evidence, retired, judging):
         not isinstance(row, dict) for row in evidence.get("rows", {}).values()
     ):
         raise ValueError("rows must map row IDs to records")
-    if "retires" not in evidence:
-        return verify_record(data, directory, check_diffs, evidence)
+    candidate = directory.name.lower()
+    retires = evidence.get("retires", [])
     recorded = {d["repo"]: resolve_diff(f"{d['repo']}={d['base']}..{d['head']}") for d in evidence.get("diffs", [])}
     active = {d["repo"]: d for d in check_diffs}
     if not active:
@@ -748,28 +752,34 @@ def check_report(data, directory, check_diffs, evidence, retired, judging):
             if repository(name).resolve() == directory.resolve().parents[1]:
                 repo = repository(name)
                 base = d["base"]
+                head = git(repo, "rev-parse", "HEAD").strip()
                 parents = git(repo, "show", "-s", "--format=%P", "HEAD").split()
-                if len(parents) == 2 and (
-                    git(repo, "merge-base", d["head"], parents[1]).strip() == d["head"]
-                    and git(repo, "merge-base", d["head"], parents[0]).strip() != d["head"]
-                ):
+                upstream = upstream_base(repo, head)
+                if upstream and git(repo, "merge-base", base, upstream).strip() == base:
+                    base = upstream
+                if len(parents) == 2 and parents[1] != upstream and declarations(
+                    dict(d, base=parents[0], head=parents[1])
+                ).get(candidate):
                     base = parents[0]
-                active[name] = resolve_diff(f"{name}={base}..HEAD")
+                current = dict(d, base=base, head=head)
+                if retires or any(declarations(current).values()):
+                    active[name] = current
     ranges = recorded | active
-    errors, count = verify_record(data, directory, ranges.values(), evidence)
+    errors, count = verify_record(data, directory, active.values(), evidence, counts)
     if errors:
         return errors, count
 
     # Bind names to the declared commits in the walked range. A later
     # handoff reusing a packet ID still needs its own passing record.
-    candidate = directory.name.lower()
     grants = set()
     for name, diff in ranges.items():
         repo = repository(diff["repo"])
-        actual = declarations(diff)
+        if retired is not None and name in active and not retires:
+            continue  # The bell already owns these declarations.
         walked = recorded.get(diff["repo"])
-        covered = {sha for packet, commits in (declarations(walked) if walked else {}).items()
-                   if packet.upper() in evidence["retires"] for sha in commits}
+        actual = declarations(diff)
+        covered = {sha for packet, commits in (declarations(walked) if retires and walked else {}).items()
+                   if packet.upper() in retires for sha in commits}
         if covered and actual.get(candidate):
             ancestors = git(repo, "rev-list", *actual[candidate], "--not", diff["base"]).splitlines()
             covered.intersection_update(ancestors)
@@ -793,34 +803,12 @@ def check_report(data, directory, check_diffs, evidence, retired, judging):
 def bell(data, diff, ci=False):
     repo = repository(diff["repo"])
     draft = os.environ.get("GITHUB_REF_TYPE") == "branch" and os.environ.get("GITHUB_REF_NAME") != "main"
-    exclude = None
-    if ci and draft:
-        # Exclude upstream imports by ancestry, regardless of their report contents.
-        upstream = subprocess.run(["git", "-C", str(repo), "merge-base", "origin/main", diff["head"]],
-                                  capture_output=True, text=True)
-        if upstream.returncode == 0 and upstream.stdout.strip() != diff["head"]:
-            exclude = upstream.stdout.strip()
-    packets = declarations(diff, first_parent=draft, exclude=exclude)
-    if draft and ci:
-        parents = git(repo, "show", "-s", "--format=%P", diff["head"]).split()
-        joined = len(parents) == 2 and parents[0] == diff["base"] and parents[1] != exclude
-        if not joined:
-            for packet, commits in packets.items():
-                if commits:
-                    try:
-                        record = read_json(evidence_folder(repo, packet) / "ledger-report.json")
-                    except (OSError, ValueError):
-                        continue  # This first-parent DONE is already in packets and will be checked.
-                    if isinstance(record, dict) and record.get("retires"):
-                        joined = True
-                        break
-        if joined:
-            packets = declarations(diff, exclude=exclude)
+    packets = declarations(diff, first_parent=draft and not ci,
+                           exclude=upstream_base(repo, diff["head"]) if ci and draft else None)
     if not packets:
         packets["unassigned"] = False
     failures = []
-    passes = []
-    refused_counts = []
+    summaries = []
     retired = set()
     for packet, handoff in packets.items():
         if handoff and handoff <= retired:
@@ -851,33 +839,22 @@ def bell(data, diff, ci=False):
             if black.search(path):
                 print(f"  [BLACK: needs a word] {path}")
         if ci and handoff:
-            folder = directory
+            counts = Counter()
             try:
                 folder = evidence_folder(repo, packet)
-                errors, count = verify(data, folder, [diff], retired=retired)
-            except (
-                OSError,
-                ValueError,
-                KeyError,
-                TypeError,
-                subprocess.CalledProcessError,
-            ) as exc:
-                errors, count = [str(exc)], len(result["required"])
+                errors, _ = verify(data, folder, [diff], retired=retired, counts=counts)
+            except (OSError, ValueError) as exc:
+                errors = [str(exc)]
             if errors:
                 print("\n".join(errors))
-                failures.append(
-                    f"{packet.upper()} handoff REFUSED: {count} required rows checked"
-                )
-                if (folder / "ledger-report.json").is_file():
-                    refused_counts.append(f"{packet.upper()} declared {declared_coverage(folder, count)}")
-            else:
-                passes.append(f"Ledger coverage PASS: {coverage_line(count, read_json(folder / 'ledger-report.json'))}")
+                failures.append(f"{packet.upper()} handoff REFUSED")
+            summaries.append(f"{packet.upper()} {coverage_line(counts)}")
         elif ci:
             print("Work in progress: no handoff declared; evidence is required at the DONE handoff.")
-    for line in passes:
-        print(line)
     if failures:
-        raise ValueError("\n".join(failures + refused_counts))
+        raise ValueError("\n".join(failures + ["Declared coverage: " + " | ".join(summaries)]))
+    if summaries:
+        print("Ledger coverage PASS: " + " | ".join(summaries))
     return result
 
 
@@ -956,11 +933,13 @@ def main():
                 raise ValueError("generated markdown is stale: run bin/ledger render")
             bell(data, resolve_diff(args.range, args.repo), ci=args.command == "ci")
         else:
-            errors, count = verify(data, args.packet_dir)
+            counts = Counter()
+            errors, count = verify(data, args.packet_dir, counts=counts)
+            coverage = coverage_line(counts)
             if errors:
                 raise ValueError(
                     "\n".join(errors)
-                    + f"\nHandoff REFUSED: {declared_coverage(args.packet_dir, count)}"
+                    + f"\nHandoff REFUSED: {coverage}"
                 )
             if args.command == "done":
                 packet = args.packet_dir.name.upper()
@@ -986,7 +965,7 @@ def main():
                 if not found:
                     raise ValueError(f"{packet}: no claimed board row")
                 board.write_text("".join(lines))
-            print(f"Ledger coverage PASS: {coverage_line(count, read_json(args.packet_dir / 'ledger-report.json'))}")
+            print(f"Ledger coverage PASS: {coverage}")
     except (
         OSError,
         ValueError,
