@@ -289,6 +289,13 @@ class JobService:
             return dict(row)
 
     async def finish(self, run_id: str, body: FinishJob):
+        params = {
+            "s": body.state,
+            "v": body.verdict,
+            "id": run_id,
+            "p": body.principal_id,
+            "m": body.machine_id,
+        }
         async with self.sessions() as session, session.begin():
             row = (
                 (
@@ -299,18 +306,28 @@ class JobService:
                   AND j.principal_id=:p AND j.machine_id=:m AND r.state='running'
                 RETURNING r.*
             """),
-                        {
-                            "s": body.state,
-                            "v": body.verdict,
-                            "id": run_id,
-                            "p": body.principal_id,
-                            "m": body.machine_id,
-                        },
+                        params,
                     )
                 )
                 .mappings()
                 .first()
             )
+            if row is None:
+                # A lost acknowledgement may repeat the exact finish. Keep the original time.
+                row = (
+                    (
+                        await session.execute(
+                            text("""
+                    SELECT r.* FROM workflow_run r JOIN workflow_job j USING (job_id)
+                    WHERE r.run_id=:id AND j.principal_id=:p AND j.machine_id=:m
+                      AND r.state=:s AND r.verdict=:v
+                """),
+                            params,
+                        )
+                    )
+                    .mappings()
+                    .first()
+                )
             if row is None:
                 raise HTTPException(409, "Run is absent or already finished.")
             return dict(row)

@@ -64,6 +64,13 @@ async def test_saved_recipe_claims_are_atomic_and_scoped(memory_client, memory_s
         },
     )
     assert finish.status_code == 200
+    finish_path = f"/v1/job-runs/{body['run_id']}/finish"
+    result = {**owner, "state": "completed", "verdict": "Exit check passed."}
+    replay = await memory_client.post(finish_path, json=result)
+    assert replay.status_code == 200
+    assert replay.json() == finish.json()
+    for change in ({"state": "interrupted"}, {"verdict": "Different"}, {"machine_id": "other"}):
+        assert (await memory_client.post(finish_path, json={**result, **change})).status_code == 409
     from spine.jobs import JobService
 
     restarted = JobService(memory_session_factory)

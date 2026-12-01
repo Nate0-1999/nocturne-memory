@@ -3,7 +3,7 @@
 import json
 from typing import Any, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError
@@ -13,6 +13,10 @@ from spine.contracts import ContractModel
 from spine.db.models import (
     ApprovalDecision,
     ApprovalQueueItem,
+    CuratorAction,
+    CuratorFinding,
+    CuratorRun,
+    CuratorVerdict,
     MemoryEdge,
     MemoryRevision,
     MemoryUnit,
@@ -20,7 +24,24 @@ from spine.db.models import (
 from spine.problems import ProblemJSONResponse, problem_response
 
 router = APIRouter(tags=["portability"])
-_TABLES = (MemoryUnit, MemoryRevision, MemoryEdge, ApprovalQueueItem, ApprovalDecision)
+_TABLES = (
+    MemoryUnit,
+    MemoryRevision,
+    MemoryEdge,
+    ApprovalQueueItem,
+    ApprovalDecision,
+    CuratorRun,
+    CuratorFinding,
+    CuratorVerdict,
+    CuratorAction,
+)
+_CARD_FINDINGS = """
+    SELECT f.finding_uid FROM approval_queue_item q
+    JOIN curator_finding f ON f.finding_uid=q.curator_finding_uid
+    JOIN curator_run r ON r.run_uid=f.run_uid AND r.run_uid=q.curator_run_uid
+    JOIN curator_verdict v ON v.finding_uid=f.finding_uid
+    WHERE q.principal_id=:principal AND r.principal_id=:principal
+"""
 _SCOPES = (
     "t.principal_id = :principal",
     "t.memory_id IN (SELECT id FROM memory_unit WHERE principal_id = :principal)",
@@ -28,6 +49,11 @@ _SCOPES = (
     "AND t.to_memory_id IN (SELECT id FROM memory_unit WHERE principal_id = :principal)",
     "t.principal_id = :principal",
     "t.item_uid IN (SELECT item_uid FROM approval_queue_item WHERE principal_id = :principal)",
+    f"t.principal_id=:principal AND t.run_uid IN "
+    f"(SELECT run_uid FROM curator_finding WHERE finding_uid IN ({_CARD_FINDINGS}))",
+    f"t.finding_uid IN ({_CARD_FINDINGS})",
+    f"t.finding_uid IN ({_CARD_FINDINGS})",
+    f"t.finding_uid IN ({_CARD_FINDINGS})",
 )
 
 
@@ -39,13 +65,17 @@ class MemoryArchive(ContractModel):
     edges: list[dict[str, Any]]
     queue: list[dict[str, Any]]
     decisions: list[dict[str, Any]]
+    curator_runs: list[dict[str, Any]] = Field(default_factory=list)
+    curator_findings: list[dict[str, Any]] = Field(default_factory=list)
+    curator_verdicts: list[dict[str, Any]] = Field(default_factory=list)
+    curator_actions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class PortabilityService:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
 
-    async def export(self, principal_id: str) -> MemoryArchive:
+    async def export(self, principal_id: str) -> tuple[MemoryArchive, int]:
         async with self._sessions() as session, session.begin():
             await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             groups = []
@@ -56,16 +86,39 @@ class PortabilityService:
                     {"principal": principal_id},
                 )
                 groups.append(list(rows))
-        return MemoryArchive(
+        archive = MemoryArchive(
             principal_id=principal_id,
             **dict(
                 zip(
-                    ("memories", "revisions", "edges", "queue", "decisions"),
+                    (
+                        "memories",
+                        "revisions",
+                        "edges",
+                        "queue",
+                        "decisions",
+                        "curator_runs",
+                        "curator_findings",
+                        "curator_verdicts",
+                        "curator_actions",
+                    ),
                     groups,
                     strict=True,
                 )
             ),
         )
+        findings = {row["finding_uid"] for row in archive.curator_findings}
+        omitted = {
+            row["item_uid"]
+            for row in archive.queue
+            if row["birthplace"] == "curator" and row["curator_finding_uid"] not in findings
+        }
+        if omitted:
+            archive.queue = [row for row in archive.queue if row["item_uid"] not in omitted]
+            archive.decisions = [row for row in archive.decisions if row["item_uid"] not in omitted]
+            archive.curator_actions = [
+                row for row in archive.curator_actions if row["queue_item_uid"] not in omitted
+            ]
+        return archive, len(omitted)
 
     async def import_archive(self, principal_id: str, archive: MemoryArchive) -> dict[str, int]:
         if principal_id != archive.principal_id:
@@ -92,6 +145,24 @@ class PortabilityService:
             row.get("item_uid") not in queue_ids for row in archive.decisions
         ):
             raise ValueError("The archive has incomplete review lineage.")
+        card_findings = {
+            r["curator_finding_uid"] for r in archive.queue if r.get("curator_finding_uid")
+        }
+        findings = {r.get("finding_uid"): r.get("run_uid") for r in archive.curator_findings}
+        verdicts = {r.get("verdict_uid"): r.get("finding_uid") for r in archive.curator_verdicts}
+        runs = {r.get("run_uid") for r in archive.curator_runs}
+        if (
+            card_findings != findings.keys()
+            or card_findings != set(verdicts.values())
+            or set(findings.values()) != runs
+            or any(r.get("principal_id") != principal_id for r in archive.curator_runs)
+            or any(
+                verdicts.get(r.get("verdict_uid")) != r.get("finding_uid")
+                or (r.get("queue_item_uid") is not None and r["queue_item_uid"] not in queue_ids)
+                for r in archive.curator_actions
+            )
+        ):
+            raise ValueError("The archive has incomplete curator review lineage.")
         for row in archive.memories:
             # F146: an archive exported before migration 0026 has no folder list.
             row.setdefault("origin_locations", [])
@@ -101,6 +172,10 @@ class PortabilityService:
             archive.edges,
             archive.queue,
             archive.decisions,
+            archive.curator_runs,
+            archive.curator_findings,
+            archive.curator_verdicts,
+            archive.curator_actions,
         )
         async with self._sessions() as session, session.begin():
             for model, rows in zip(_TABLES, groups, strict=True):
@@ -124,8 +199,10 @@ class PortabilityService:
 
 
 @router.get("/v1/memories/export", response_model=MemoryArchive)
-async def export_memories(principal_id: str, request: Request) -> MemoryArchive:
-    return await request.app.state.portability_service.export(principal_id)
+async def export_memories(principal_id: str, request: Request, response: Response) -> MemoryArchive:
+    archive, omitted = await request.app.state.portability_service.export(principal_id)
+    response.headers["X-Nocturne-Omitted-Curator-Cards"] = str(omitted)
+    return archive
 
 
 @router.post("/v1/memories/import", response_model=dict[str, int])
