@@ -208,3 +208,28 @@ async def test_materialized_rate_refresh_changes_only_the_projection_that_reads_
     changed = await spend(memory_client, whole.headers[HEADER], principal="local", scope="palace")
     assert changed.status_code == 200 and changed.json()["rates"] != whole.json()["rates"]
     unchanged(await spend(memory_client, own.headers[HEADER], principal="local"))
+
+
+@pytest.mark.parametrize("read,expensive_sql", [(graph, "<=>"), (spend, "with base as")])
+async def test_matching_validator_skips_the_expensive_query(
+    memory_client, memory_session_factory, read, expensive_sql
+):
+    """A-035 / ADR-024: unchanged reads must skip the expensive PostgreSQL projection."""
+    from sqlalchemy import event
+
+    await _insert_graph_fixture(memory_session_factory)
+    engine = memory_session_factory.kw["bind"].sync_engine
+    statements = []
+
+    def capture(connection, cursor, sql, parameters, context, executemany):
+        statements.append(sql.lower())
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        first = await read(memory_client)
+        assert first.status_code == 200 and any(expensive_sql in sql for sql in statements)
+        statements.clear()
+        unchanged(await read(memory_client, first.headers[HEADER]))
+        assert statements and not any(expensive_sql in sql for sql in statements)
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
