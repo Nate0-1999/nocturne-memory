@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 GARDEN = Path(__file__).resolve().parents[1]
@@ -376,6 +377,8 @@ def refresh(data, directory, diffs):
             if any(previous.get(field) != row[field] for field in ("walk", "protected")):
                 raise ValueError(f"{key}: walk or protection changed; review the evidence")
             row.update({k: v for k, v in previous.items() if k not in ("label", "walk", "protected")})
+            if previous["verdict"] == "OUTSIDE-WALK" and "screenshot" not in previous:
+                del row["screenshot"]
         if set(old["rows"]) - new["rows"].keys():
             raise ValueError("refresh would discard walked rows; review the coverage")
         for name in new["unmapped"]:
@@ -513,12 +516,27 @@ def verify_record(data, directory, check_diffs=(), evidence=None):
         (diff, impact(data, [diff])["affected"])
         for diff in [*resolved, *check_diffs]
     ]
+    row_images = {}
+    supplied = {name.lower() for name in sums}
+    if directory.is_dir():
+        supplied.update(p.name.lower() for p in directory.iterdir())
     for key in expected["rows"]:
         item = actual.get(key, {})
         problems = []
         # M6W1A/B ruling (2026-11-11): a scout reports a deadline gap as NOT WALKED,
         # and cloud staging refused under F214 as BLOCKED, never a feature FAIL.
-        # A builder cannot skip a row its own change touches.
+        if mode == "builder" and item.get("verdict") == "OUTSIDE-WALK":
+            reason = item.get("observed")
+            if not isinstance(reason, str) or not re.fullmatch(
+                rf"(?:NONE|{PACKET.pattern}):\s*\S.*", reason.strip(), re.DOTALL
+            ):
+                errors.append(f"{key}: OUTSIDE-WALK needs 'PACKET: reason' or 'NONE: reason' in observed")
+            if item.get("screenshot") or any(
+                f"{key.lower()}{plate}.{ext}" in supplied
+                for plate in ("", "-plate") for ext in ("png", "jpg", "jpeg", "webp")
+            ):
+                errors.append(f"{key}: OUTSIDE-WALK takes no row picture")
+            continue
         if mode == "scout" and item.get("verdict") == "NOT WALKED":
             if not isinstance(item.get("observed"), str) or not item["observed"].strip():
                 errors.append(f"{key}: NOT WALKED needs the reason in 'observed'")
@@ -557,7 +575,8 @@ def verify_record(data, directory, check_diffs=(), evidence=None):
                 errors.append(f"{key}: " + "; ".join(problems))
             continue
         if item.get("verdict") not in {"PASS", "FAIL", "BLOCKED"}:
-            problems.append("needs PASS, FAIL, BLOCKED, UNCHANGED or OWNER-PENDING")
+            problems.append("needs PASS, FAIL, BLOCKED, UNCHANGED, OWNER-PENDING or OUTSIDE-WALK" if mode == "builder"
+                            else "needs PASS, FAIL, BLOCKED, UNCHANGED or OWNER-PENDING")
         if item.get("verdict") in {"FAIL", "BLOCKED"} and not (
             re.fullmatch(r"F\d{3,}", item.get("flag", ""))
             and re.search(r"\b" + re.escape(item["flag"]) + r"\b", flags)
@@ -588,6 +607,9 @@ def verify_record(data, directory, check_diffs=(), evidence=None):
             if sums.get(filename) != digest(path):
                 problems.append("screenshot missing or mismatched in SHA256SUMS")
             blob = hashlib.sha1(f"blob {len(content)}\0".encode() + content).hexdigest()
+            if blob in row_images and "PASS" in (item.get("verdict"), row_images[blob][1]):
+                problems.append(f"same picture as {row_images[blob][0]}; PASS needs its own capture")
+            row_images.setdefault(blob, (key, item.get("verdict")))
             if blob in old_images:
                 problems.append(
                     "screenshot reuses pre-build evidence; run a fresh walk"
@@ -600,27 +622,82 @@ def verify_record(data, directory, check_diffs=(), evidence=None):
                 problems.append(f"PASS on a plate row needs {side.name} (module beside its plate) in SHA256SUMS")
         if problems:
             errors.append(f"{key}: " + "; ".join(problems))
+    if not any(walk_status(actual.get(k, {})) == "walked" for k in expected["rows"]):
+        path = potential_product_change([*resolved, *check_diffs])
+        if path:
+            errors.append(f"{path}: a potential product behaviour change needs a walked row")
     return errors, len(expected["rows"])
+
+
+def walk_status(item):
+    verdict = item.get("verdict")
+    if verdict == "PASS" or (verdict == "FAIL" and item.get("flag") != "F086"):
+        return "walked"
+    if verdict == "OUTSIDE-WALK":
+        return "outside this walk"
+    if verdict == "FAIL":
+        return "proof unavailable (F086)"
+    return str(verdict).lower()
+
+
+def potential_product_change(diffs):
+    """Unknown product paths need a walk. Only known non-runtime changes are exempt."""
+    for name, base, head in dict.fromkeys((d["repo"], d["base"], d["head"]) for d in diffs):
+        if name == "garden":
+            continue
+        repo = repository(name)
+        for path in changed_paths(repo, base, head):
+            if path.startswith(("verification/", "tests/", "web/tests/", "docs/")) or path in {
+                "bin/ledger", "scripts/check_rules.py", "README.md", "AGENTS.md", "CLAUDE.md",
+                "CHANGELOG.md", "DECISIONS.md", "BOOTSTRAP_REPORT.md",
+            }:
+                continue
+            if same_syntax(repo, base, head, path):
+                if git(repo, "ls-tree", base, "--", path).split()[0] == git(repo, "ls-tree", head, "--", path).split()[0]:
+                    continue
+            return f"{name}/{path}"
+
+
+def coverage_line(count, evidence):
+    counts = Counter(walk_status(row) for row in evidence["rows"].values())
+    parts = [f"{counts.pop(key, 0)} {key}" for key in ("walked", "outside this walk")]
+    parts.extend(f"{n} {status}" for status, n in sorted(counts.items()))
+    return f"{count} required rows: " + ", ".join(parts)
+
+
+def declared_coverage(folder, count):
+    try:
+        evidence = read_json(folder / "ledger-report.json")
+        if isinstance(evidence, dict) and isinstance(evidence.get("rows"), dict) and (
+            len(evidence["rows"]) == count and all(isinstance(row, dict) for row in evidence["rows"].values())
+        ):
+            return coverage_line(count, evidence)
+    except (OSError, ValueError):
+        pass
+    return f"{count} required rows checked"
 
 
 PACKET = re.compile(r"\b(M\d+[A-Z][A-Z0-9]*|SYM\d+|[SHDI]\d+|P0|J\d*)\b")
 
 
-def declarations(diff, first_parent=False):
+def declarations(diff, first_parent=False, exclude=None):
     repo = repository(diff["repo"])
     commits = git(
         repo, "log", "--topo-order", *(["--first-parent"] if first_parent else []),
-        "--format=%H%x09%s", f"{diff['base']}..{diff['head']}"
+        "--format=%H%x09%s", f"{diff['base']}..{diff['head']}", *([f"^{exclude}"] if exclude else [])
     ).splitlines()
     packets = {}
+    work = {}
     for line in commits:
         sha, subject = line.split("\t", 1)
         match = PACKET.match(subject)
         if match:
-            handoffs = packets.setdefault(match[0].lower(), set())
+            name = match[0].lower()
             if re.match(rf"{re.escape(match[0])}: handoff DONE\b", subject, re.IGNORECASE):
-                handoffs.add(sha)
-    return packets
+                packets.setdefault(name, set()).add(sha)
+            else:
+                work[name] = set()
+    return packets | {name: hashes for name, hashes in work.items() if name not in packets}
 
 
 def evidence_folder(repo, packet):
@@ -635,20 +712,49 @@ def evidence_folder(repo, packet):
     return found[0] if found else directory
 
 
-def verify(data, directory, check_diffs=(), evidence=None, *, retired=None):
+def verify(data, directory, check_diffs=(), evidence=None, *, retired=None, judging=frozenset()):
+    try:
+        return check_report(data, directory, check_diffs, evidence, retired, judging)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+        return [f"{directory.name}: invalid handoff: {exc}"], 0
+
+
+def check_report(data, directory, check_diffs, evidence, retired, judging):
     if evidence is None:
         try:
             evidence = read_json(directory / "ledger-report.json")
         except (OSError, ValueError):
             return verify_record(data, directory, check_diffs)
+    if not isinstance(evidence, dict):
+        raise ValueError("ledger-report.json must be an object")
+    if not isinstance(evidence.get("packet", ""), str) or not isinstance(evidence.get("unmapped", {}), dict):
+        raise ValueError("packet must be a name and unmapped must be an object")
+    if not isinstance(evidence.get("diffs", []), list):
+        raise ValueError("diffs must be a list")
+    for d in evidence.get("diffs", []):
+        if (not isinstance(d, dict) or d.get("repo") not in ("garden", "harness", "spine")
+                or not all(isinstance(d.get(k), str) for k in ("base", "head"))):
+            raise ValueError("each diff needs repo, base and head")
+    if not isinstance(evidence.get("rows", {}), dict) or any(
+        not isinstance(row, dict) for row in evidence.get("rows", {}).values()
+    ):
+        raise ValueError("rows must map row IDs to records")
     if "retires" not in evidence:
         return verify_record(data, directory, check_diffs, evidence)
-    recorded = {d["repo"]: d for d in evidence.get("diffs", [])}
+    recorded = {d["repo"]: resolve_diff(f"{d['repo']}={d['base']}..{d['head']}") for d in evidence.get("diffs", [])}
     active = {d["repo"]: d for d in check_diffs}
     if not active:
         for name, d in recorded.items():
             if repository(name).resolve() == directory.resolve().parents[1]:
-                active[name] = resolve_diff(f"{name}={d['base']}..HEAD")
+                repo = repository(name)
+                base = d["base"]
+                parents = git(repo, "show", "-s", "--format=%P", "HEAD").split()
+                if len(parents) == 2 and (
+                    git(repo, "merge-base", d["head"], parents[1]).strip() == d["head"]
+                    and git(repo, "merge-base", d["head"], parents[0]).strip() != d["head"]
+                ):
+                    base = parents[0]
+                active[name] = resolve_diff(f"{name}={base}..HEAD")
     ranges = recorded | active
     errors, count = verify_record(data, directory, ranges.values(), evidence)
     if errors:
@@ -670,10 +776,14 @@ def verify(data, directory, check_diffs=(), evidence=None, *, retired=None):
         if retired is not None and name in active:  # The calling bell checks these other handoffs.
             grants.update(covered)
             continue
+        scope = (name, diff["base"], diff["head"])
+        if scope in judging:
+            continue  # The enclosing range check owns these declarations.
         for packet, commits in actual.items():
             if packet == candidate or commits <= covered:
                 continue
-            problems, _ = verify_record(data, evidence_folder(repo, packet), [diff])
+            problems, _ = verify(data, evidence_folder(repo, packet), [diff],
+                                 retired=covered, judging=judging | {scope})
             errors.extend(f"{packet.upper()} handoff REFUSED: {problem}" for problem in problems)
     if retired is not None and not errors:
         retired.update(grants)
@@ -683,26 +793,34 @@ def verify(data, directory, check_diffs=(), evidence=None, *, retired=None):
 def bell(data, diff, ci=False):
     repo = repository(diff["repo"])
     draft = os.environ.get("GITHUB_REF_TYPE") == "branch" and os.environ.get("GITHUB_REF_NAME") != "main"
-    packets = declarations(diff, first_parent=draft)
-    candidates = {}
-    if ci:
-        # A merged candidate's DONE can be on the second parent. Ordinary
-        # draft imports keep their first-parent declaration policy.
-        all_packets = declarations(diff) if draft else packets
-        for packet, commits in all_packets.items():
-            if commits:
-                try:
-                    path = evidence_folder(repo, packet) / "ledger-report.json"
-                    record = read_json(path) if path.is_file() else {}
-                    if isinstance(record, dict) and "retires" in record:
-                        candidates[packet] = commits
-                except (OSError, ValueError):
-                    pass  # The ordinary handoff check reports an unreadable or ambiguous record.
-        if candidates:
-            packets = candidates | all_packets
+    exclude = None
+    if ci and draft:
+        # Exclude upstream imports by ancestry, regardless of their report contents.
+        upstream = subprocess.run(["git", "-C", str(repo), "merge-base", "origin/main", diff["head"]],
+                                  capture_output=True, text=True)
+        if upstream.returncode == 0 and upstream.stdout.strip() != diff["head"]:
+            exclude = upstream.stdout.strip()
+    packets = declarations(diff, first_parent=draft, exclude=exclude)
+    if draft and ci:
+        parents = git(repo, "show", "-s", "--format=%P", diff["head"]).split()
+        joined = len(parents) == 2 and parents[0] == diff["base"] and parents[1] != exclude
+        if not joined:
+            for packet, commits in packets.items():
+                if commits:
+                    try:
+                        record = read_json(evidence_folder(repo, packet) / "ledger-report.json")
+                    except (OSError, ValueError):
+                        continue  # This first-parent DONE is already in packets and will be checked.
+                    if isinstance(record, dict) and record.get("retires"):
+                        joined = True
+                        break
+        if joined:
+            packets = declarations(diff, exclude=exclude)
     if not packets:
         packets["unassigned"] = False
     failures = []
+    passes = []
+    refused_counts = []
     retired = set()
     for packet, handoff in packets.items():
         if handoff and handoff <= retired:
@@ -733,8 +851,10 @@ def bell(data, diff, ci=False):
             if black.search(path):
                 print(f"  [BLACK: needs a word] {path}")
         if ci and handoff:
+            folder = directory
             try:
-                errors, count = verify(data, evidence_folder(repo, packet), [diff], retired=retired)
+                folder = evidence_folder(repo, packet)
+                errors, count = verify(data, folder, [diff], retired=retired)
             except (
                 OSError,
                 ValueError,
@@ -748,12 +868,16 @@ def bell(data, diff, ci=False):
                 failures.append(
                     f"{packet.upper()} handoff REFUSED: {count} required rows checked"
                 )
+                if (folder / "ledger-report.json").is_file():
+                    refused_counts.append(f"{packet.upper()} declared {declared_coverage(folder, count)}")
             else:
-                print(f"Ledger coverage PASS: {count} required rows")
+                passes.append(f"Ledger coverage PASS: {coverage_line(count, read_json(folder / 'ledger-report.json'))}")
         elif ci:
             print("Work in progress: no handoff declared; evidence is required at the DONE handoff.")
+    for line in passes:
+        print(line)
     if failures:
-        raise ValueError("\n".join(failures))
+        raise ValueError("\n".join(failures + refused_counts))
     return result
 
 
@@ -836,7 +960,7 @@ def main():
             if errors:
                 raise ValueError(
                     "\n".join(errors)
-                    + f"\nHandoff REFUSED: {count} required rows checked"
+                    + f"\nHandoff REFUSED: {declared_coverage(args.packet_dir, count)}"
                 )
             if args.command == "done":
                 packet = args.packet_dir.name.upper()
@@ -862,9 +986,7 @@ def main():
                 if not found:
                     raise ValueError(f"{packet}: no claimed board row")
                 board.write_text("".join(lines))
-            print(
-                f"Ledger coverage PASS: {count} required rows; verdicts, screenshots and hashes verified"
-            )
+            print(f"Ledger coverage PASS: {coverage_line(count, read_json(args.packet_dir / 'ledger-report.json'))}")
     except (
         OSError,
         ValueError,
@@ -872,6 +994,7 @@ def main():
         TypeError,
         subprocess.CalledProcessError,
     ) as exc:
+        sys.stdout.flush()
         print(str(exc), file=sys.stderr)
         return 1
     return 0
