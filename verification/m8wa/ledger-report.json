@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "76a316cce38bdf4b245bce54007d631c87e600fb",
-      "head": "5a9eca7b860f5c55c2db7d0b7473d1406f1f9b6a"
+      "head": "9bc216656d09d4bdbd99c8fed2f76517506e9906"
     }
   ],
   "unmapped": {
@@ -32,6 +32,7 @@
       "walk": "Start a client whose version differs from the cloud Palace's; it either keeps working or refuses with a plain version message.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M4MS: A differently versioned public client ran against cloud Memory."
     },
     "FL-162": {
@@ -39,6 +40,7 @@
       "walk": "On a fresh machine, follow the splash repo's install steps; you are asked for a GCP credential and an OpenRouter key and nothing else before the app comes up.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3OB: Public install and native startup were walked with a fresh disposable machine identity on the existing physical host."
     },
     "FL-164": {
@@ -46,6 +48,7 @@
       "walk": "M3WF fixture (harness/verification/m3wf/README.md): Start the Harness with the network off and send one message; the reply arrives and the memory lands in the local palace.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3OB: Local chat and embeddings saved and recalled memory with external networking denied."
     },
     "FL-167": {
@@ -53,6 +56,7 @@
       "walk": "M3WF fixture (harness/verification/m3wf/README.md): Run the one start command when a newer release exists; it offers the update, then launches.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3W5B: The start command offered the paired upgrade and preserved the home."
     },
     "FL-182": {
@@ -69,6 +73,7 @@
       "walk": "Put a workflow on a cron schedule; it fires at the scheduled time.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8XB: The UTC clock fired the saved schedule at the recorded time."
     },
     "FL-185": {
@@ -76,6 +81,7 @@
       "walk": "The local half has its shape, the workflow bundle (M7WB): save a bundle folder that carries a skill, a tool and a cron line; the local daemon runs it on its schedule with nobody steering, its tool running with its vault key, and the Jobs module shows the bundle's digest and each run's outcome. The cloud half — the same bundle pushed to a stage and a prod host — is FL-180 (M7TG).",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8SA: A saved local skill, sealed tool and cron bundle ran unattended and produced a recorded outcome."
     },
     "FL-207": {
@@ -83,6 +89,7 @@
       "walk": "`nocturne workflow new <folder>` makes the folder. Add a SKILL.md folder under .agents/skills, an executable under tools, a key name in keys.example and a cron line in workflow.json. `nocturne workflow check <folder>` refuses until the vault holds the named key, then lists the tool with its --help line, the key name and the digest. `nocturne workflow pack <folder>` from two different folders writes the same .tar bytes, whose sha256 is the digest. `nocturne jobs save <folder>` records the digest on the job; the Jobs module's row reads 'bundle <digest head>' and its detail shows the digest, the tools and the key names (names only). The run's tool inventory lists the bundle's skill.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8SA: The workflow creation and save included the skill folder, executable tool, key name and cron line."
     }
   },
