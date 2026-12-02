@@ -7,14 +7,15 @@
     {
       "repo": "spine",
       "base": "bd6e57b4287f8eead6d5e5579bf82b69e9bafe58",
-      "head": "a714540d0f4f00d24e56beb35a3d8df08664cad0"
+      "head": "4c1467123ff1a7b2b840314c6e80772dc072cc97"
     }
   ],
   "unmapped": {
     "spine/verification/m8tr/SHA256SUMS": "Packet verification evidence or its checksum.",
     "spine/verification/m8tr/baseline.txt": "Packet verification evidence or its checksum.",
     "spine/verification/m8tr/ledger-report.json": "Packet verification evidence or its checksum.",
-    "spine/verification/m8tr/return2-wheels.txt": "Packet verification evidence or its checksum."
+    "spine/verification/m8tr/return2-wheels.txt": "Packet verification evidence or its checksum.",
+    "spine/verification/m8tr/return3-wheel.txt": "Identifies the companion wheel installed for the mode-000 verification."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {},
