@@ -7,12 +7,13 @@
     {
       "repo": "spine",
       "base": "76a316cce38bdf4b245bce54007d631c87e600fb",
-      "head": "626098daf0b7f819219434f325863c22a66f264f"
+      "head": "5a9eca7b860f5c55c2db7d0b7473d1406f1f9b6a"
     }
   ],
   "unmapped": {
     "spine/api_contract_fingerprints.json": "Append the fingerprint of the accepted Jobs schema under contract 0.1.113.",
     "spine/openapi.json": "Generated public schema for the two optional Jobs request fields.",
+    "spine/scripts/verify_wheel.py": "Check the packaged migration head of the existing Jobs request schema.",
     "spine/src/spine/db/migrations/versions/0033_workflow_request.py": "M8WA persists request metadata on the existing Jobs run covered by FL-182.",
     "spine/tests/test_api.py": "Regression tests for request admission, manager tools, turn isolation, settlement or the rendered proof.",
     "spine/tests/test_db.py": "Regression tests for request admission, manager tools, turn isolation, settlement or the rendered proof.",
