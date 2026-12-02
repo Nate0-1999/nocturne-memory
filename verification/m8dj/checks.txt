@@ -1,0 +1,7 @@
+M8DJ changes no Memory source, schema or version.
+Loopback PostgreSQL, TESTCONTAINERS_RYUK_DISABLED=true and TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock:
+  Paid-walk source: 361 passed, 2 skipped.
+  After syncing main: 382 passed, 2 skipped.
+Ruff and product rules passed. Test motivations: 279 tests, 0 grandfathered after sync.
+117 Python files matched source, wheel and installation before and after sync.
+The installed local Palace accepted the four-row pre-damage transcript backup during the paid walk.

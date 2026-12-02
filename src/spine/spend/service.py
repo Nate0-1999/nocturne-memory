@@ -201,6 +201,37 @@ class SpendService:
                         raise SpendEventConflictError(event.event_uid)
         return len(events)
 
+    async def table_revision(
+        self,
+        thread_ids: Sequence[UUID] | None,
+        principal_id: str | None,
+        instant: datetime,
+        session: AsyncSession,
+    ) -> str:
+        row = (
+            await session.execute(
+                text("""
+            SELECT bit_xor(hashtextextended(event_uid || xmin::text, 0)),
+                   count(*) FILTER (WHERE ts >= :hour),
+                   count(*) FILTER (WHERE ts >= :day),
+                   (SELECT bit_xor(hashtextextended(r::text, 0)) FROM v_spend_rate r
+                    WHERE :whole AND minute BETWEEN :day AND :instant)
+            FROM spend_event WHERE ts <= :instant
+              AND (CAST(:principal AS text) IS NULL OR principal_id = :principal)
+              AND (CAST(:ids AS uuid[]) IS NULL OR thread_id = ANY(CAST(:ids AS uuid[])))
+        """),
+                {
+                    "instant": instant,
+                    "hour": instant - timedelta(hours=1),
+                    "day": instant - timedelta(days=1),
+                    "principal": principal_id,
+                    "ids": thread_ids,
+                    "whole": principal_id is None and thread_ids is None,
+                },
+            )
+        ).one()
+        return ":".join(map(str, row))
+
     async def table(
         self,
         thread_ids: Sequence[UUID] | None = None,
@@ -208,13 +239,23 @@ class SpendService:
         as_of: datetime | None = None,
         principal_id: str | None = None,
     ) -> SpendTableSnapshot:
-        """Project the authoritative ledger into M3SP's money-only table."""
+        _, snapshot = await self.read_table(thread_ids, as_of=as_of, principal_id=principal_id)
+        assert snapshot is not None
+        return snapshot
 
+    async def read_table(
+        self,
+        thread_ids: Sequence[UUID] | None,
+        *,
+        as_of: datetime | None,
+        principal_id: str | None,
+        known: str | None = None,
+        can_record_invoice: bool = False,
+    ) -> tuple[str | None, SpendTableSnapshot | None]:
+        """Validate and project the same repeatable-read database snapshot."""
         instant = as_of or datetime.now(UTC)
         if instant.tzinfo is None or instant.utcoffset() is None:
             raise ValueError("spend table as_of must include a UTC offset")
-        if thread_ids is not None and not thread_ids:
-            return SpendTableSnapshot(as_of=instant, window_minutes=60, threads=[], purposes=[])
 
         scoped = thread_ids is not None
         parameters: dict[str, Any] = {
@@ -229,6 +270,20 @@ class SpendService:
             parameters["thread_ids"] = list(dict.fromkeys(thread_ids or ()))
         async with self._session_factory() as session:
             await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+            revision = None
+            if known is not None:
+                token = await self.table_revision(thread_ids, principal_id, instant, session)
+                revision = f"{token}:{can_record_invoice}"
+                if known == revision:
+                    return revision, None
+            if scoped and not thread_ids:
+                return revision, SpendTableSnapshot(
+                    as_of=instant,
+                    window_minutes=60,
+                    threads=[],
+                    purposes=[],
+                    can_record_invoice=can_record_invoice,
+                )
             rows = (
                 (
                     await session.execute(
@@ -268,7 +323,8 @@ class SpendService:
                         **metrics,
                     )
                 )
-        return SpendTableSnapshot(
+        return revision, SpendTableSnapshot(
+            can_record_invoice=can_record_invoice,
             as_of=instant,
             window_minutes=60,
             threads=threads,

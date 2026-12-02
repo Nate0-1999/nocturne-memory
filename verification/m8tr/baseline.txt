@@ -1,0 +1,9 @@
+M8TR pre-ruling startup walk
+Memory source: bd6e57b4287f8eead6d5e5579bf82b69e9bafe58
+Installed wheel: nocturne_memory-0.1.116-py3-none-any.whl
+Wheel sha256: 9fba1dd8c4828dfa7e52ace515682d7193c28d24d0d15c2db546f77df3197fc9
+Installed version: 0.1.116
+Tracked source Python files compared with the installed wheel: 114
+Byte-identical: 113
+Differing paths: __init__.py
+The packaged local Palace served the M8TR startup walk. The three failing starts reached Harness project backfill and failed while reading the local conversation catalog.
