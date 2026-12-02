@@ -7,13 +7,13 @@
     {
       "repo": "spine",
       "base": "03ff6f40c02ab796ff0ba15c69c898d638762fd0",
-      "head": "894cb2dfafa9f6d5867202143c42d2d91cacb833"
+      "head": "e2a219c586600d62e83f19a1dbe7d4447c1a9fc2"
     }
   ],
   "unmapped": {
-    "spine/verification/m8rs/wheel.txt": "Packet-owned restore evidence or its checksum.",
     "spine/verification/m8rs/SHA256SUMS": "Packet-owned restore evidence or its checksum.",
-    "spine/verification/m8rs/ledger-report.json": "Packet-owned restore evidence or its checksum."
+    "spine/verification/m8rs/ledger-report.json": "Packet-owned restore evidence or its checksum.",
+    "spine/verification/m8rs/wheel.txt": "Packet-owned restore evidence or its checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {},
