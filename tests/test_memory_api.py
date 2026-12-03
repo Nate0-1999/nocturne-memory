@@ -1227,14 +1227,38 @@ async def test_list_filters_total_paging_and_stable_order(
 
 
 @pytest.mark.parametrize("editor", ["nocturne", "agent:nocturne", "agent:osimos"])
-async def test_palace_reads_recorded_editor(memory_client, embedding_provider, editor):
-    """A-071 preserves authorship when a renamed client reads an existing Palace."""
+async def test_palace_reads_recorded_editor(memory_client, embedding_provider, monkeypatch, editor):
+    """A-071 preserves a saved memory's birthplace, revision editor and embedding attribution."""
+    from unittest.mock import AsyncMock
+
     body = "The archived note belongs to its recorded author."
     embedding_provider.set(body, basis_vector(0))
+    embed = AsyncMock(return_value=[basis_vector(0)])
+    monkeypatch.setattr(embedding_provider, "embed_with_receipt", embed, raising=False)
+    thread = str(uuid4())
     created = await memory_client.post(
-        "/v1/memories", json=_create_body(label="Attribution", body=body, editor=editor)
+        "/v1/memories",
+        json=_create_body(
+            label="Attribution",
+            body=body,
+            editor=editor,
+            thread_origin=thread,
+            origin_thread_id=thread,
+            origin_path="/orchard",
+        ),
     )
     assert created.status_code == 201
+    origin = embed.await_args.args[1]
+    assert origin.origin_agent == (editor.removeprefix("agent:") if ":" in editor else None)
+    assert str(origin.thread_id) == thread
+    listed = _assert_json(await memory_client.get("/v1/memories", params={"q": "Attribution"}), 200)
+    (memory,) = listed["items"]
+    assert memory["memory_id"] == created.json()["created"]["memory_id"]
+    assert (memory["thread_origin"], memory["origin_thread_id"], memory["origin_path"]) == (
+        thread,
+        thread,
+        "/orchard",
+    )
     archive = await memory_client.get("/v1/memories/export", params={"principal_id": "owner"})
     assert archive.status_code == 200
     assert archive.json()["revisions"][0]["editor"] == editor

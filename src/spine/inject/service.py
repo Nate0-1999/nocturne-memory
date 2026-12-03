@@ -355,7 +355,10 @@ async def _stamp_thread(
         raise _RetryTransaction
     if (
         existing["principal_id"] != command.principal_id
-        or existing["agent_id"] != command.agent_id
+        or (
+            existing["agent_id"] != command.agent_id
+            and {existing["agent_id"], command.agent_id} != {"nocturne", "osimos"}
+        )
         or existing["machine_id"] != command.machine_id
         or existing["project_key"] != command.project_key
     ):
