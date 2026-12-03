@@ -1,6 +1,6 @@
 ---
 name: garden-relay
-description: You are one runner in the NOCTURNE relay. Load this before claiming or resuming any packet named in garden/PLAN.md, in Codex or Claude Code alike. It is the runner's contract: boot, claim, work in isolation, the three tiers, the walk, the handoff, and what you may touch.
+description: You are one runner in the Osimos relay. Load this before claiming or resuming any packet named in garden/PLAN.md, in Codex or Claude Code alike. It is the runner's contract: boot, claim, work in isolation, the three tiers, the walk, the handoff, and what you may touch.
 ---
 
 # The relay runner
@@ -87,7 +87,7 @@ daemon (never adopt or kill it). Say what you need in one sentence.
 ## Looking (owner, 2026-09-28: "we need the agent to look at the ui too")
 A judgment about how something looks or reads is made on an image you
 have SEEN, never on page text. Two ways to see: (1) the desktop browser
-pane — `preview_start` with the `nocturne` configuration in
+pane — `preview_start` with the `osimos` configuration in
 `.claude/launch.json` after `osimos init --verification` in
 `/private/tmp/osimos-preview/home`; its screenshots come back to you
 as images, and the owner can watch; use the SHEET view for clicks; (2)

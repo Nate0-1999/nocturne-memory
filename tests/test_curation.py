@@ -181,8 +181,8 @@ async def test_curator_reviews_original_0738_duplicate_without_changing_create_b
 ) -> None:
     """F153 / v2.128 catches the observed 0.738 pair at the curator's own band."""
     bodies = (
-        "OpenRouter is the default provider for both chat and embeddings in Nocturne.",
-        "Nocturne sends both its chat requests and its embedding requests "
+        "OpenRouter is the default provider for both chat and embeddings in Osimos.",
+        "Osimos sends both its chat requests and its embedding requests "
         "to OpenRouter by default.",
     )
     embedding_provider.set(bodies[0], basis_vector(0))

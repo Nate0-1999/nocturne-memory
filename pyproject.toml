@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "osimos-memory"
 dynamic = ["version"]
-description = "NOCTURNE Memory Palace service"
+description = "Osimos Memory Palace service"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
