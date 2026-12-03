@@ -92,6 +92,10 @@ def create_app(
 ) -> FastAPI:
     """Create the service app; production calls this as a Uvicorn factory."""
 
+    from spine.installation import installation_conflict
+
+    if conflict := installation_conflict():
+        raise SystemExit(conflict)
     resolved = settings or Settings()  # type: ignore[call-arg]
     owned_engine = None
     if session_factory is None:

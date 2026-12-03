@@ -63,6 +63,10 @@ def packaged_head() -> str:
 def main() -> None:
     """Upgrade the database named by ``SPINE_DATABASE_URL``."""
 
+    from spine.installation import installation_conflict
+
+    if conflict := installation_conflict():
+        raise SystemExit(conflict)
     database_url = os.environ.get("SPINE_DATABASE_URL")
     if not database_url:
         raise SystemExit("SPINE_DATABASE_URL is required")

@@ -65,10 +65,10 @@ jobs:
         run: |
           python -m pip install build
           python -m build --sdist --wheel
-          python -m pip wheel --no-deps --wheel-dir /tmp/nocturne-memory-sdist-wheel dist/nocturne_memory-*.tar.gz
+          python -m pip wheel --no-deps --wheel-dir /tmp/osimos-memory-sdist-wheel dist/osimos_memory-*.tar.gz
       - name: Installed wheel smoke
         run: |
-          python -m venv /tmp/nocturne-memory-wheel-smoke
-          /tmp/nocturne-memory-wheel-smoke/bin/python -m pip install dist/nocturne_memory-*.whl
+          python -m venv /tmp/osimos-memory-wheel-smoke
+          /tmp/osimos-memory-wheel-smoke/bin/python -m pip install dist/osimos_memory-*.whl
           cd /tmp
-          /tmp/nocturne-memory-wheel-smoke/bin/python "$GITHUB_WORKSPACE/scripts/verify_wheel.py"
+          /tmp/osimos-memory-wheel-smoke/bin/python "$GITHUB_WORKSPACE/scripts/verify_wheel.py"

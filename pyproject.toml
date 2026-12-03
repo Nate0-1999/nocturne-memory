@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "nocturne-memory"
+name = "osimos-memory"
 dynamic = ["version"]
 description = "NOCTURNE Memory Palace service"
 readme = "README.md"

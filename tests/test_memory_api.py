@@ -1224,3 +1224,17 @@ async def test_list_filters_total_paging_and_stable_order(
     assert [item["memory_id"] for item in literal["items"]] == [beta["memory_id"]]
     blank = _assert_json(await memory_client.get("/v1/memories", params={"q": "   "}), 200)
     assert blank["total"] == 3
+
+
+@pytest.mark.parametrize("editor", ["nocturne", "agent:nocturne", "agent:osimos"])
+async def test_palace_reads_recorded_editor(memory_client, embedding_provider, editor):
+    """A-071 preserves authorship when a renamed client reads an existing Palace."""
+    body = "The archived note belongs to its recorded author."
+    embedding_provider.set(body, basis_vector(0))
+    created = await memory_client.post(
+        "/v1/memories", json=_create_body(label="Attribution", body=body, editor=editor)
+    )
+    assert created.status_code == 201
+    archive = await memory_client.get("/v1/memories/export", params={"principal_id": "owner"})
+    assert archive.status_code == 200
+    assert archive.json()["revisions"][0]["editor"] == editor
