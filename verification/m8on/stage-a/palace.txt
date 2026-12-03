@@ -26,3 +26,12 @@ Both adopted profiles read both rows without local database configuration.
 The legacy local profile also reopened and read both rows after its original
 database container was recreated with the retained volume. Memory pytest
 returned 398 passed and 2 skipped using the packet's real PostgreSQL fixture.
+
+Stage A, return 2
+After the old program and its Compose file were removed, the printed command
+reattached the external volume using the product's pinned image. SQL before
+and after reported cluster 7715008090345902117, schema 0033 and two transcript
+rows. The adopted client subsequently read both rows over authenticated HTTP.
+Two additional legacy remote profiles, versions 1 and 2 with stray volume
+pointers, adopted without a local database pointer and read both rows.
+Memory pytest returned 398 passes and two expected skips.
