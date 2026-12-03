@@ -30,9 +30,9 @@ checkout, under `~/relay/<packet>/` — never /private/tmp, which macOS purges
 after three idle days (every relay worktree was lost on 2026-10-12). Push the
 claim commit, and push your branch at every stopping point; the rest at
 handoff.
-Never force-push. A scratch `NOCTURNE_HOME` for every launch; never the
-owner's `~/.nocturne`. Anything the packet creates in the cloud goes on a
-test palace (`nocturne palace new test-<packet>`), dropped whole after.
+Never force-push. A scratch `OSIMOS_HOME` for every launch; keep both
+`~/.osimos` and `~/.nocturne` private to the owner. Anything the packet creates in the cloud goes on a
+test palace (`osimos palace new test-<packet>`), dropped whole after.
 
 ## The three tiers (PLAN §3.1)
 WHITE is your charge's declared modules (garden/notes/module-map.md): go.
@@ -47,7 +47,7 @@ prints `[BLACK: needs a word]`; treat it as the stop it is.
 
 ## Credentials and grants
 The disposable verification source is `harness/.env` (git-ignored). Use it
-only for `nocturne init --verification`; never copy it into evidence or
+only for `osimos init --verification`; never copy it into evidence or
 print its values. Releases: tag through the release workflows at the next
 unused version, both packages together; never a number chosen in advance.
 A packet that adds or resolves a flag or changes the ledger runs
@@ -88,8 +88,8 @@ daemon (never adopt or kill it). Say what you need in one sentence.
 A judgment about how something looks or reads is made on an image you
 have SEEN, never on page text. Two ways to see: (1) the desktop browser
 pane — `preview_start` with the `nocturne` configuration in
-`.claude/launch.json` after `nocturne init --verification` in
-`/private/tmp/nocturne-preview/home`; its screenshots come back to you
+`.claude/launch.json` after `osimos init --verification` in
+`/private/tmp/osimos-preview/home`; its screenshots come back to you
 as images, and the owner can watch; use the SHEET view for clicks; (2)
 Playwright for long scripted runs and clips, then `Read` every capture
 you cite before writing its verdict. A verdict on a capture you never
