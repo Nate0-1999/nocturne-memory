@@ -114,3 +114,48 @@ async def test_bad_schedule_does_not_save(memory_client):
         },
     )
     assert result.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_request_replay_preserves_input_deadline_and_saved_revision(memory_client):
+    """A-084: retries must keep the approved definition, input and original run deadline."""
+    job_id = mint_ulid()
+    owner = {"principal_id": "verification", "machine_id": "local"}
+    definition = {
+        "name": "Notes",
+        "prompt": "Summarize",
+        "folder": "/tmp",
+        "model_policy": "auto",
+        "budget_usd": "1",
+        "exit_condition": "true",
+        "request_timeout_seconds": 30,
+        "memory_scope": "none",
+    }
+    path = f"/v1/jobs/{job_id}"
+    assert (
+        await memory_client.put(
+            path, json={**owner, "definition": definition, "expected_revision": 0}
+        )
+    ).status_code == 200
+    body = {
+        **owner,
+        "run_id": mint_ulid(),
+        "thread_id": str(uuid4()),
+        "trigger_key": str(uuid4()),
+        "request_text": "Two notes",
+        "expected_revision": 1,
+        "manual": True,
+    }
+    assert (
+        await memory_client.post(path + "/runs", json={**body, "request_text": "  "})
+    ).status_code == 422
+    run = (await memory_client.post(path + "/runs", json=body)).json()
+    assert run["request"]["input"] == body["request_text"]
+    assert run["request"]["sender"] == owner["principal_id"]
+    assert run["request"]["revision"] == 1
+    assert run["request"]["deadline"] > run["request"]["received"]
+    replay = {**body, "run_id": mint_ulid(), "thread_id": str(uuid4())}
+    assert (await memory_client.post(path + "/runs", json=replay)).json() == run
+    assert (
+        await memory_client.post(path + "/runs", json={**replay, "request_text": "changed"})
+    ).status_code == 409

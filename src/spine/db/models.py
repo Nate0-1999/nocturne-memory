@@ -1186,6 +1186,7 @@ class WorkflowRun(Base):
     job_id: Mapped[str] = mapped_column(Text, ForeignKey("workflow_job.job_id"))
     thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), unique=True)
     trigger_key: Mapped[str] = mapped_column(Text)
+    request: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     definition: Mapped[dict[str, Any]] = mapped_column(JSONB)
     state: Mapped[str] = mapped_column(Text)
     verdict: Mapped[str | None] = mapped_column(Text)

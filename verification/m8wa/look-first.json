@@ -1,0 +1,42 @@
+{
+  "main": "17a6b629730f5f24cf95d001669b284c869d16de",
+  "installed": {
+    "spine/jobs.py": {
+      "checkout_sha256": "6337bfe91f1dd52c8e0c43cecb49cae15fa32da2b23a6aaa54c14ba11ca448e4",
+      "installed_sha256": "6337bfe91f1dd52c8e0c43cecb49cae15fa32da2b23a6aaa54c14ba11ca448e4"
+    },
+    "spine/main.py": {
+      "checkout_sha256": "fffe096b757e4b6f6873bb763bb8ed9aaca436428cf9b441a8ff31f1d7ae43da",
+      "installed_sha256": "fffe096b757e4b6f6873bb763bb8ed9aaca436428cf9b441a8ff31f1d7ae43da"
+    }
+  },
+  "job_id": "01M8QV5VFGAP7QTX28VJQ3AKTC",
+  "run_id": "01M8QV5VFS7EP81W4DR6QZG1BA",
+  "thread_id": "4e424a00-0086-49cf-92d8-c308d9315fab",
+  "scope": "All spend rows in the new disposable Palace after its single job run",
+  "sql": "SELECT origin_agent, model, count(*) AS receipt_lines, count(DISTINCT ref) AS provider_responses, sum(cost_usd) AS usd FROM spend_event GROUP BY 1,2 ORDER BY 1,2",
+  "receipts": [
+    {
+      "origin_agent": "nocturne",
+      "model": "openai/gpt-4.1-mini",
+      "receipt_lines": "5",
+      "provider_responses": "2",
+      "usd": "0.001337200000"
+    },
+    {
+      "origin_agent": "nocturne/01M8QV5Y8F3DQPGJN7VCP4HKRQ",
+      "model": "openai/gpt-4.1-mini",
+      "receipt_lines": "2",
+      "provider_responses": "1",
+      "usd": "0.000464800000"
+    },
+    {
+      "origin_agent": "nocturne/01M8QV5Y8GRSM3C7JEG3N8B7HC",
+      "model": "openai/gpt-4.1-mini",
+      "receipt_lines": "2",
+      "provider_responses": "1",
+      "usd": "0.000469200000"
+    }
+  ],
+  "total_usd": "0.002271200000"
+}
