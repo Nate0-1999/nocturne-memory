@@ -2489,8 +2489,8 @@
             "type": "array"
           },
           "format": {
-            "const": "osimos-memories-v1",
-            "default": "osimos-memories-v1",
+            "const": "nocturne-memories-v1",
+            "default": "nocturne-memories-v1",
             "title": "Format",
             "type": "string"
           },
@@ -3363,8 +3363,8 @@
             "type": "array"
           },
           "format": {
-            "const": "osimos.palace-health",
-            "default": "osimos.palace-health",
+            "const": "nocturne.palace-health",
+            "default": "nocturne.palace-health",
             "title": "Format",
             "type": "string"
           },

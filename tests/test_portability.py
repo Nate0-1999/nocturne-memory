@@ -35,7 +35,7 @@ async def test_archive_retains_lineage_and_refuses_partial_conflicting_import(
     archive = (
         await memory_client.get("/v1/memories/export", params={"principal_id": "source"})
     ).json()
-    assert archive["format"] == "osimos-memories-v1"
+    assert archive["format"] == "nocturne-memories-v1"
     assert len(archive["memories"]) == 3
     assert len(archive["edges"]) == 2
     assert archive["revisions"]
@@ -50,7 +50,7 @@ async def test_archive_retains_lineage_and_refuses_partial_conflicting_import(
     for row in archive["edges"]:
         encoded = encoded.replace(row["edge_uid"], mint_ulid())
     copied = json.loads(encoded)
-    copied["format"] = "nocturne-memories-v1"
+    copied["format"] = "osimos-memories-v1"
     copied["principal_id"] = "destination"
     for row in (*copied["memories"], *copied["queue"]):
         row["principal_id"] = "destination"
@@ -63,7 +63,7 @@ async def test_archive_retains_lineage_and_refuses_partial_conflicting_import(
     ).json()
     for key in ("memories", "revisions", "edges", "queue", "decisions"):
         assert sorted(restored[key], key=str) == sorted(copied[key], key=str)
-    assert restored["format"] == "osimos-memories-v1"
+    assert restored["format"] == "nocturne-memories-v1"
     for principal in ("destination", "stranger"):
         response = await memory_client.post(
             "/v1/memories/import", params={"principal_id": principal}, json=copied
@@ -214,6 +214,7 @@ async def test_curator_feedback_survives_export_to_a_fresh_palace(
             assert imported.status_code == 200, imported.text
             if damage:
                 assert exported.headers["X-Osimos-Omitted-Curator-Cards"] == "1"
+                assert exported.headers["X-Nocturne-Omitted-Curator-Cards"] == "1"
                 assert sibling["item_uid"] not in {
                     row["item_uid"] for row in archive["queue"] + archive["decisions"]
                 }

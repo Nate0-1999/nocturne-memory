@@ -25,7 +25,7 @@ class HealthFinding(ContractModel):
 
 
 class PalaceHealthReport(ContractModel):
-    format: Literal["osimos.palace-health"] = "osimos.palace-health"
+    format: Literal["nocturne.palace-health"] = "nocturne.palace-health"
     version: Literal["1"] = "1"
     principal_id: str = Field(min_length=1)
     as_of: datetime
@@ -39,8 +39,8 @@ class PalaceHealthReport(ContractModel):
 
     @field_validator("format", mode="before")
     @classmethod
-    def read_stored_format(cls, value: Any) -> Any:
-        return "osimos.palace-health" if value == "nocturne.palace-health" else value
+    def read_format(cls, value: Any) -> Any:
+        return "nocturne.palace-health" if value == "osimos.palace-health" else value
 
 
 class CuratorSplitChild(ContractModel):

@@ -101,7 +101,7 @@ async def read_spend_table(
         request, principal_id, "palace" if scope == "palace" else "principal"
     )
     instant = datetime.now(UTC)
-    known = request.headers.get("x-osimos-revision")
+    known = request.headers.get("x-osimos-revision", request.headers.get("x-nocturne-revision"))
     revision, snapshot = await _service(request).read_table(
         scoped_threads,
         principal_id=principal,
@@ -110,9 +110,13 @@ async def read_spend_table(
         can_record_invoice=principal_id == request.app.state.settings.owner_principal_id,
     )
     if snapshot is None:
-        return Response(status_code=204, headers={"X-Osimos-As-Of": instant.isoformat()})
+        stamp = instant.isoformat()
+        return Response(
+            status_code=204, headers={"X-Osimos-As-Of": stamp, "X-Nocturne-As-Of": stamp}
+        )
     if revision is not None:
         response.headers["X-Osimos-Revision"] = revision
+        response.headers["X-Nocturne-Revision"] = revision
     return snapshot
 
 

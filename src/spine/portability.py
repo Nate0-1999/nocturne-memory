@@ -58,7 +58,7 @@ _SCOPES = (
 
 
 class MemoryArchive(ContractModel):
-    format: Literal["osimos-memories-v1"] = "osimos-memories-v1"
+    format: Literal["nocturne-memories-v1"] = "nocturne-memories-v1"
     principal_id: str = Field(min_length=1)
     memories: list[dict[str, Any]]
     revisions: list[dict[str, Any]]
@@ -72,8 +72,8 @@ class MemoryArchive(ContractModel):
 
     @field_validator("format", mode="before")
     @classmethod
-    def read_previous_format(cls, value: Any) -> Any:
-        return "osimos-memories-v1" if value == "nocturne-memories-v1" else value
+    def read_format(cls, value: Any) -> Any:
+        return "nocturne-memories-v1" if value == "osimos-memories-v1" else value
 
 
 class PortabilityService:
@@ -211,6 +211,7 @@ class PortabilityService:
 async def export_memories(principal_id: str, request: Request, response: Response) -> MemoryArchive:
     archive, omitted = await request.app.state.portability_service.export(principal_id)
     response.headers["X-Osimos-Omitted-Curator-Cards"] = str(omitted)
+    response.headers["X-Nocturne-Omitted-Curator-Cards"] = str(omitted)
     return archive
 
 
