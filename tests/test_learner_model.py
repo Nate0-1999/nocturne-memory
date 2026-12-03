@@ -93,6 +93,13 @@ def test_disposition_and_hygiene_are_actor_classed_without_self_training() -> No
         machine_id="nocturne-deploy-verification",
     )
     assert not identity_is_excluded(principal_id="owner", machine_id="studio-mac")
+    for product in ("nocturne", "osimos"):
+        assert identity_is_excluded(
+            principal_id=f"{product}-verification-owner", machine_id="studio"
+        )
+        assert identity_is_excluded(
+            principal_id=f"{product}-deploy-verify-run", machine_id="studio"
+        )
     assert not identity_is_excluded(principal_id="owner", machine_id="d1_relay")
     assert not identity_is_excluded(
         principal_id="nocturne_deploy_verify-run",

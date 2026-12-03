@@ -10,7 +10,7 @@ from test_spend import _event
 from spine.m2k.service import M2KService
 from spine.spend.service import SpendService
 
-HEADER = "X-Nocturne-Revision"
+HEADER = "X-Osimos-Revision"
 
 
 async def graph(client, revision="", principal="owner", ids=None):
@@ -31,7 +31,7 @@ async def spend(client, revision="", principal="owner", scope="principal"):
 
 def unchanged(response):
     assert response.status_code == 204 and not response.content
-    assert datetime.fromisoformat(response.headers["X-Nocturne-As-Of"]).tzinfo
+    assert datetime.fromisoformat(response.headers["X-Osimos-As-Of"]).tzinfo
 
 
 @pytest.mark.parametrize("mutation", ["edit", "retire", "edge", "revision", "replace_edge"])

@@ -201,7 +201,7 @@ class PortabilityService:
 @router.get("/v1/memories/export", response_model=MemoryArchive)
 async def export_memories(principal_id: str, request: Request, response: Response) -> MemoryArchive:
     archive, omitted = await request.app.state.portability_service.export(principal_id)
-    response.headers["X-Nocturne-Omitted-Curator-Cards"] = str(omitted)
+    response.headers["X-Osimos-Omitted-Curator-Cards"] = str(omitted)
     return archive
 
 

@@ -210,7 +210,7 @@ async def test_curator_feedback_survives_export_to_a_fresh_palace(
             imported = await destination.post("/v1/memories/import", params=owner, json=archive)
             assert imported.status_code == 200, imported.text
             if damage:
-                assert exported.headers["X-Nocturne-Omitted-Curator-Cards"] == "1"
+                assert exported.headers["X-Osimos-Omitted-Curator-Cards"] == "1"
                 assert sibling["item_uid"] not in {
                     row["item_uid"] for row in archive["queue"] + archive["decisions"]
                 }
