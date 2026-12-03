@@ -17,3 +17,12 @@ python -m pytest -p loopback_fixture -p no:cacheprovider -q
 namespace and PostgreSQL listened on 127.0.0.1. The two skips are the
 standing shared-Palace grants and worker/local cost-store horizon tests.
 The exact commands and database observations are in Garden, verification/m8on/stage-a.
+
+Stage A, return 1
+Two named remote profiles authenticated to the same disposable HTTP Palace
+with two stored transcript rows. The first legacy profile omitted its local
+volume pointer. The second supplied a pointer from a different project.
+Both adopted profiles read both rows without local database configuration.
+The legacy local profile also reopened and read both rows after its original
+database container was recreated with the retained volume. Memory pytest
+returned 398 passed and 2 skipped using the packet's real PostgreSQL fixture.
