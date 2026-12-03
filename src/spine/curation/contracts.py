@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from spine.contracts import ContractModel, MemoryKind
 
@@ -25,7 +25,7 @@ class HealthFinding(ContractModel):
 
 
 class PalaceHealthReport(ContractModel):
-    format: Literal["nocturne.palace-health"] = "nocturne.palace-health"
+    format: Literal["osimos.palace-health"] = "osimos.palace-health"
     version: Literal["1"] = "1"
     principal_id: str = Field(min_length=1)
     as_of: datetime
@@ -36,6 +36,11 @@ class PalaceHealthReport(ContractModel):
     keyword_coverage_percent: str
     stats_delta: dict[str, int]
     review_summary: dict[str, int | str | None] = Field(default_factory=dict)
+
+    @field_validator("format", mode="before")
+    @classmethod
+    def read_stored_format(cls, value: Any) -> Any:
+        return "osimos.palace-health" if value == "nocturne.palace-health" else value
 
 
 class CuratorSplitChild(ContractModel):
