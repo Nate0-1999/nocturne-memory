@@ -31,8 +31,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Nate0-1999/nocturne"
-Source = "https://github.com/Nate0-1999/nocturne-memory"
+Homepage = "https://github.com/Nate0-1999/osimos-harness"
+Source = "https://github.com/Nate0-1999/osimos-memory"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spine"]
