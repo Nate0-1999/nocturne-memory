@@ -1,0 +1,37 @@
+M8ON Stage A · installed Memory wheel at f3a2cbc7
+
+The test Palace ran on the runner's loopback. The old and adopted Harness
+wheels opened separate private homes and authenticated to that service.
+For each line below, the client read the previous transcript, appended one
+row through POST /v1/transcripts after the cut, then read both through the
+original client after switching back. The local configuration is owned by
+Harness. This stage changes no Memory runtime or migration.
+
+Source                           Before    Adopted    Back on old client
+Default pre-v3 Palace             1         2          2
+Custom home with restored volume  1         2          2
+Custom home and named profile     1         2          2
+
+python -m pytest -p loopback_fixture -p no:cacheprovider -q
+398 passed, 2 skipped. Testcontainers used the private runner's network
+namespace and PostgreSQL listened on 127.0.0.1. The two skips are the
+standing shared-Palace grants and worker/local cost-store horizon tests.
+The exact commands and database observations are in Garden, verification/m8on/stage-a.
+
+Stage A, return 1
+Two named remote profiles authenticated to the same disposable HTTP Palace
+with two stored transcript rows. The first legacy profile omitted its local
+volume pointer. The second supplied a pointer from a different project.
+Both adopted profiles read both rows without local database configuration.
+The legacy local profile also reopened and read both rows after its original
+database container was recreated with the retained volume. Memory pytest
+returned 398 passed and 2 skipped using the packet's real PostgreSQL fixture.
+
+Stage A, return 2
+After the old program and its Compose file were removed, the printed command
+reattached the external volume using the product's pinned image. SQL before
+and after reported cluster 7715008090345902117, schema 0033 and two transcript
+rows. The adopted client subsequently read both rows over authenticated HTTP.
+Two additional legacy remote profiles, versions 1 and 2 with stray volume
+pointers, adopted without a local database pointer and read both rows.
+Memory pytest returned 398 passes and two expected skips.

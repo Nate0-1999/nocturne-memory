@@ -126,7 +126,7 @@ def identity_is_excluded(*, principal_id: str, machine_id: str) -> bool:
         _identity_value_is_excluded(principal_id)
         or _identity_value_is_excluded(machine_id)
         or literal_machine == "d1-relay"
-        or literal_principal.startswith("nocturne-deploy-verify-")
+        or literal_principal.startswith(("osimos-deploy-verify-", "nocturne-deploy-verify-"))
     )
 
 

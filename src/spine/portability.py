@@ -4,7 +4,7 @@ import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, Request, Response
-from pydantic import Field
+from pydantic import Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -70,6 +70,11 @@ class MemoryArchive(ContractModel):
     curator_verdicts: list[dict[str, Any]] = Field(default_factory=list)
     curator_actions: list[dict[str, Any]] = Field(default_factory=list)
 
+    @field_validator("format", mode="before")
+    @classmethod
+    def read_format(cls, value: Any) -> Any:
+        return "nocturne-memories-v1" if value == "osimos-memories-v1" else value
+
 
 class PortabilityService:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -120,7 +125,8 @@ class PortabilityService:
             ]
         return archive, len(omitted)
 
-    async def import_archive(self, principal_id: str, archive: MemoryArchive) -> dict[str, int]:
+    @staticmethod
+    def validate_archive(principal_id: str, archive: MemoryArchive) -> None:
         if principal_id != archive.principal_id:
             raise ValueError("The archive belongs to a different principal.")
         memory_ids = {row.get("id") for row in archive.memories}
@@ -163,6 +169,9 @@ class PortabilityService:
             )
         ):
             raise ValueError("The archive has incomplete curator review lineage.")
+
+    async def import_archive(self, principal_id: str, archive: MemoryArchive) -> dict[str, int]:
+        self.validate_archive(principal_id, archive)
         for row in archive.memories:
             # F146: an archive exported before migration 0026 has no folder list.
             row.setdefault("origin_locations", [])
@@ -201,6 +210,7 @@ class PortabilityService:
 @router.get("/v1/memories/export", response_model=MemoryArchive)
 async def export_memories(principal_id: str, request: Request, response: Response) -> MemoryArchive:
     archive, omitted = await request.app.state.portability_service.export(principal_id)
+    response.headers["X-Osimos-Omitted-Curator-Cards"] = str(omitted)
     response.headers["X-Nocturne-Omitted-Curator-Cards"] = str(omitted)
     return archive
 

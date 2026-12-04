@@ -41,11 +41,15 @@ async def memory_graph(
     request: Request,
     response: Response,
 ) -> MemoryGraphSnapshot | Response:
-    known = request.headers.get("x-nocturne-revision")
+    known = request.headers.get("x-osimos-revision", request.headers.get("x-nocturne-revision"))
     revision, as_of, snapshot = await _service(request).read_graph(body, known)
     if snapshot is None:
-        return Response(status_code=204, headers={"X-Nocturne-As-Of": as_of.isoformat()})
+        stamp = as_of.isoformat()
+        return Response(
+            status_code=204, headers={"X-Osimos-As-Of": stamp, "X-Nocturne-As-Of": stamp}
+        )
     if revision is not None:
+        response.headers["X-Osimos-Revision"] = revision
         response.headers["X-Nocturne-Revision"] = revision
     return snapshot
 

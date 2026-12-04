@@ -10,7 +10,7 @@ from test_spend import _event
 from spine.m2k.service import M2KService
 from spine.spend.service import SpendService
 
-HEADER = "X-Nocturne-Revision"
+HEADER = "X-Osimos-Revision"
 
 
 async def graph(client, revision="", principal="owner", ids=None):
@@ -31,7 +31,8 @@ async def spend(client, revision="", principal="owner", scope="principal"):
 
 def unchanged(response):
     assert response.status_code == 204 and not response.content
-    assert datetime.fromisoformat(response.headers["X-Nocturne-As-Of"]).tzinfo
+    assert response.headers["X-Nocturne-As-Of"] == response.headers["X-Osimos-As-Of"]
+    assert datetime.fromisoformat(response.headers["X-Osimos-As-Of"]).tzinfo
 
 
 @pytest.mark.parametrize("mutation", ["edit", "retire", "edge", "revision", "replace_edge"])
@@ -233,3 +234,25 @@ async def test_matching_validator_skips_the_expensive_query(
         assert statements and not any(expensive_sql in sql for sql in statements)
     finally:
         event.remove(engine, "before_cursor_execute", capture)
+
+
+@pytest.mark.parametrize("feed", ["graph", "spend"])
+async def test_published_client_can_renew_each_projection(memory_client, feed):
+    """A-035: a request with only the published header receives both validators and timestamps."""
+
+    async def read(tag):
+        headers = {"X-Nocturne-Revision": tag}
+        if feed == "graph":
+            return await memory_client.post(
+                "/v1/memory-graph/query",
+                headers=headers,
+                json={"principal_id": "owner", "memory_ids": None},
+            )
+        return await memory_client.get(
+            "/v1/spend/table", headers=headers, params={"principal_id": "owner"}
+        )
+
+    full = await read("")
+    assert full.status_code == 200
+    assert full.headers["X-Nocturne-Revision"] == full.headers[HEADER]
+    unchanged(await read(full.headers["X-Nocturne-Revision"]))

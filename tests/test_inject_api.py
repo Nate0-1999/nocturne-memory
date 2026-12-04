@@ -1173,6 +1173,31 @@ async def test_only_a_saved_workflow_run_with_a_memory_scope_prepares_without_a_
     _assert_problem(await memory_client.post("/v1/inject/prepare", json=gate), 409)
 
 
+@pytest.mark.parametrize(("stored", "resuming"), [("nocturne", "osimos"), ("osimos", "nocturne")])
+async def test_resuming_a_renamed_agent_keeps_the_original_thread_owner(
+    memory_client, embedding_provider, memory_session_factory, stored, resuming
+):
+    """A-030 keeps a resumed thread's memories and checks its other identity fields."""
+    prompt = "Which bird nests here?"
+    embedding_provider.set(prompt, basis_vector(0))
+    thread_id = uuid4()
+    body = _prepare_body(thread_id=thread_id, prompt=prompt, agent_id=stored)
+    _assert_json(await memory_client.post("/v1/inject/prepare", json=body), 200)
+    resume = body | {"mode": "autonomous", "agent_id": resuming}
+    for different in (
+        {"agent_id": "another-agent"},
+        {"machine_id": "another-machine"},
+        {"project_key": "another-project"},
+        {"principal_id": "another-principal"},
+    ):
+        _assert_problem(
+            await memory_client.post("/v1/inject/prepare", json=resume | different), 409
+        )
+    _assert_json(await memory_client.post("/v1/inject/prepare", json=resume), 200)
+    async with memory_session_factory() as session:
+        assert (await session.get(Thread, thread_id)).agent_id == stored
+
+
 async def test_unstamped_thread_requires_exact_identity_before_stamping(
     memory_client: AsyncClient,
     embedding_provider: ScriptedEmbeddingProvider,
