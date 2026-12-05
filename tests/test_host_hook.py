@@ -211,3 +211,25 @@ def test_null_transcript_keeps_the_known_exchange(tmp_path, monkeypatch):
     finally:
         hook.db.close()
     assert [r["message"]["content"] for r in rows if "message" in r] == ["river?", "blue"]
+
+
+def test_new_session_retries_a_closed_sessions_offline_delivery(tmp_path, monkeypatch):
+    """ADR-016 keeps a closed session deliverable when the next prompt starts another thread."""
+    from spine.host_capture import send_pending
+    from spine.host_hook import dispatch
+
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
+    monkeypatch.setenv("SPINE_URL", "http://localhost:1")
+    monkeypatch.setenv("SPINE_TOKEN", "scratch")
+    calls = []
+    monkeypatch.setattr("spine.host_capture.wake", lambda *_: None)
+    event = dict(cwd=str(tmp_path), transcript_path=None, session_id="ended")
+    dispatch("codex", {**event, "hook_event_name": "SessionEnd", "reason": "other"}, 3)
+    monkeypatch.setattr("spine.host_capture.wake", send_pending)
+    monkeypatch.setattr("spine.host_capture.drain", lambda hook, *args: calls.append(hook.session))
+    dispatch(
+        "codex",
+        {**event, "session_id": "new", "hook_event_name": "SessionStart", "source": "startup"},
+        3,
+    )
+    assert calls == ["new", "ended"]

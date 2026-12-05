@@ -87,6 +87,8 @@ def enqueue(hook, event, turn):
                 (identity, json.dumps(payload), mint_ulid()),
             )
             if row.rowcount:
+                hook.pending.parent.mkdir(mode=0o700, exist_ok=True)
+                hook.pending.write_text(json.dumps([hook.host, hook.session]))
                 if name in {"PreCompact", "SessionEnd"}:
                     hook.put("restored", None)
                 if (turn and hook.get("active") == turn and name == "Stop") or name == "SessionEnd":
@@ -273,6 +275,23 @@ def drain(hook, identity, fd):
         for row in pending:
             with suppress(OSError, ValueError):
                 deliver(hook, row)
+        with hook.db:
+            hook.db.execute("BEGIN IMMEDIATE")
+            if not hook.db.execute(
+                "SELECT 1 FROM captures WHERE payload IS NOT NULL LIMIT 1"
+            ).fetchone():
+                hook.pending.unlink(missing_ok=True)
+
+
+def send_pending(hook, identity="", fd=-1):
+    with suppress(OSError, ValueError, sqlite3.Error):
+        drain(hook, identity, fd)
+    for marker in hook.pending.parent.glob("*"):
+        if marker != hook.pending:
+            with suppress(OSError, ValueError, sqlite3.Error):
+                other = Hook(*json.loads(marker.read_text()))
+                with closing(other.db):
+                    drain(other, "", -1)
 
 
 if __name__ == "__main__":
@@ -280,4 +299,4 @@ if __name__ == "__main__":
     with suppress(OSError, ValueError, sqlite3.Error):
         instance = Hook(sys.argv[1], sys.argv[2])
         with closing(instance.db):
-            drain(instance, sys.argv[3], int(sys.argv[4]))
+            send_pending(instance, sys.argv[3], int(sys.argv[4]))

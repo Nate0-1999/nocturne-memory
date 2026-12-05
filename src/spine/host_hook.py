@@ -62,9 +62,12 @@ class Hook:
         self.url, self.token, self.principal, self.machine = connection_settings(root)
         self.host, self.session = host, session
         self.thread = str(conversation_id(self.principal, host, session))
-        destination = hashlib.sha256(self.url.encode()).hexdigest()
+        destination = hashlib.sha256(
+            json.dumps([self.url, self.principal, self.machine]).encode()
+        ).hexdigest()
         self.directory = root / "hooks" / destination / self.thread
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.pending = self.directory.parent / "pending" / self.thread
         self.db = sqlite3.connect(self.directory / "state.sqlite3", timeout=1)
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
@@ -214,7 +217,7 @@ def dispatch(host, event, timeout):
         if name in CAPTURE_EVENTS:
             enqueue(hook, event, turn)
             return
-        if hook.db.execute("SELECT 1 FROM captures WHERE payload IS NOT NULL LIMIT 1").fetchone():
+        if next(hook.pending.parent.glob("*"), None) is not None:
             wake(hook)
         with (hook.directory / "prompt.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
