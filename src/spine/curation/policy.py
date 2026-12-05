@@ -7,7 +7,17 @@ from spine.ids import mint_ulid
 from spine.model_policy import parse_model_policy
 
 
+def configured_model(model: str, base_url: str) -> str:
+    if base_url.rstrip("/") == "https://openrouter.ai/api/v1":
+        return (
+            model if model.startswith("openrouter:") else "openrouter:" + model.replace(":", "/", 1)
+        )
+    return "openai:" + model.removeprefix("openai:")
+
+
 class CuratorPolicy:
+    table = "curator_model_policy"
+
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
@@ -16,17 +26,13 @@ class CuratorPolicy:
         base_url: str = "https://openrouter.ai/api/v1",
     ):
         self._sessions = sessions
-        if base_url == "https://openrouter.ai/api/v1" and not default_model.startswith(
-            "openrouter:"
-        ):
-            default_model = "openrouter:" + default_model.replace(":", "/", 1)
-        self.default = f"pinned:{default_model}"
+        self.default = "pinned:" + configured_model(default_model, base_url)
 
     async def read(self, principal_id: str) -> str:
         async with self._sessions() as session:
             policy = await session.scalar(
                 text(
-                    "SELECT policy FROM curator_model_policy WHERE principal_id = :principal "
+                    f"SELECT policy FROM {self.table} WHERE principal_id = :principal "
                     "ORDER BY changed_at DESC, event_uid DESC LIMIT 1"
                 ),
                 {"principal": principal_id},
@@ -38,9 +44,13 @@ class CuratorPolicy:
         async with self._sessions() as session, session.begin():
             await session.execute(
                 text(
-                    "INSERT INTO curator_model_policy (event_uid, principal_id, policy) "
+                    f"INSERT INTO {self.table} (event_uid, principal_id, policy) "
                     "VALUES (:event, :principal, :policy)"
                 ),
                 {"event": mint_ulid(), "principal": principal_id, "policy": policy},
             )
         return policy
+
+
+class ExtractorPolicy(CuratorPolicy):
+    table = "extractor_model_policy"

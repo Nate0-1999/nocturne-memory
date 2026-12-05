@@ -1,0 +1,10 @@
+{
+  "client": "0.1.115",
+  "client_source": "pre-m8ms",
+  "server": "0.1.998",
+  "request": "GET /v1/approval-queue",
+  "cards": 1,
+  "item_uid": "01M92Y6MCAGVMCE9P18FMFDQFH",
+  "birthplace_thread_id": "9df171f4-bbcb-4d2f-8a15-13b259102881",
+  "body": "The copper notebook belongs in the archive."
+}
