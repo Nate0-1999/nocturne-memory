@@ -45,7 +45,7 @@ def rejected_parameter(status: int, error: object, settings: Mapping) -> str | N
                 pass
         if name := rejected_parameter(status, upstream, settings):
             return name
-    message = str(detail.get("message", error)).casefold()
+    message = str(detail.get("message", "") if isinstance(error, dict) else error).casefold()
     if not (
         str(detail.get("code", "")).startswith("unsupported_")
         or re.search(
@@ -55,23 +55,20 @@ def rejected_parameter(status: int, error: object, settings: Mapping) -> str | N
         )
     ):
         return None
-    param = detail.get("param")
-    if param is None:
-        # Read a parameter label or the subject of a rejection, never a noun
-        # elsewhere in the diagnosis (e.g. "does not support tool usage").
-        match = re.search(
-            r"\b(?:unsupported (?:parameter|value)|unknown parameter"
-            r"|unrecognized (?:request )?argument(?: supplied)?)"
-            r"""(?:\s*:\s*|\s+)['"`]?([\w.-]+)"""
-            r"""|(?:^|\bparameter\s+|['"`])([\w.-]+)['"`]?\s+"""
-            r"(?:is (?:not supported|unsupported)|may only be set to|does not support)\b"
-            r"""|\bdoes not support\s+['"`]([\w.-]+)['"`]""",
+    param = str(detail.get("param") or "").strip().casefold()
+    for name in ("temperature", "usage", "openrouter_usage"):
+        # OpenRouter's SDK setting is named openrouter_usage, but the wire field is usage.
+        key = "openrouter_usage" if name == "usage" and name not in settings else name
+        if key not in settings:
+            continue
+        if param:
+            if param == name:
+                return key
+        elif re.search(
+            rf"""(['"`]){name}\1|(?<![\w.-]){name}\s+parameter\b"""
+            rf"|\bparameter(?:\s*:\s*|\s+){name}\b(?![.-]\w)",
             message,
-        )
-        if match:
-            param = next(name for name in match.groups() if name is not None)
-    for key in ("temperature", "usage", "openrouter_usage"):
-        if key in settings and (key == param or (key == "openrouter_usage" and param == "usage")):
+        ):
             return key
     return None
 
