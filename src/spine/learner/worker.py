@@ -52,14 +52,14 @@ class LearnerWorker:
                 return
             try:
                 await self._service.run_pending_jobs()
-                if self._pending_triggers:
+                while self._pending_triggers:
                     trigger, _ = self._pending_triggers.popitem(last=False)
-                    if self._pending_triggers:
-                        self._wake.set()
                     await self._service.compact(trigger)
                 await self._service.retrain_if_due()
             except Exception:
                 logger.exception("Background Chrysopoeia retrain failed")
+                if self._pending_triggers:
+                    self._wake.set()
 
 
 __all__ = ["LearnerWorker"]
