@@ -261,7 +261,8 @@ def test_unidentified_stop_uses_the_active_turn(session):
     assert [b["injection_id"] for p, b in calls if p.endswith("/answer")] == ["prepared"]
 
 
-def test_foreground_deadline_on_a_silent_listener(tmp_path):
+@pytest.mark.parametrize("setting,limit", [("0.15", 0.15), ("200", 4)])
+def test_foreground_deadline_on_a_silent_listener(tmp_path, setting, limit):
     """Invariant 14 releases the prompt when a live server accepts but never responds."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -272,7 +273,7 @@ def test_foreground_deadline_on_a_silent_listener(tmp_path):
             OSIMOS_HOME=str(tmp_path),
             SPINE_TOKEN="test",
             SPINE_URL=f"http://127.0.0.1:{sock.getsockname()[1]}",
-            OSIMOS_HOOK_TIMEOUT_SECONDS="0.15",
+            OSIMOS_HOOK_TIMEOUT_SECONDS=setting,
         )
         started = time.monotonic()
         result = subprocess.run(
@@ -288,9 +289,9 @@ def test_foreground_deadline_on_a_silent_listener(tmp_path):
                     prompt="q",
                 )
             ).encode(),
-            timeout=2,
+            timeout=limit + 2,
         )
-        assert 0.14 <= time.monotonic() - started < 1.5
+        assert limit - 0.02 <= time.monotonic() - started < limit + 1.3
         assert (result.returncode, result.stdout, result.stderr) == (0, b"", b"")
 
 
@@ -352,3 +353,217 @@ def test_lagging_rollout_fills_each_message_once_as_the_file_catches_up(session,
         )
         == 4
     )
+
+
+@pytest.mark.parametrize("data", ["", "{}\n"])
+def test_separate_boundaries_on_an_unchanged_file(session, tmp_path, data):
+    """A-051 counts each host cut and close while an existing rollout writer has not flushed."""
+    hook, emit, calls = session
+    path = tmp_path / "rollout"
+    path.write_text(data)
+    for _ in range(2):
+        emit("PreCompact", trigger="auto", transcript_path=str(path))
+        emit("SessionEnd", reason="other", transcript_path=str(path))
+        emit("SessionStart", source="resume")
+    host_capture.drain(hook, "", -1)
+    assert len({b["event_uid"] for p, b in calls if p.startswith("/v1/compactions?")}) == 2
+    assert hook.db.execute("SELECT count(*) FROM captures WHERE payload IS NULL").fetchone() == (4,)
+
+
+@pytest.mark.parametrize(
+    "marked,answer,expected",
+    [
+        (True, "first", ["q", "first", "tool", "second"]),
+        (True, "first\nsecond", ["q", "first", "tool", "second"]),
+        (False, "first", ["first", "tool", "second", "q", "first"]),
+    ],
+)
+def test_stop_matches_the_turns_rows_without_guessing_an_unmarked_turn(
+    session, tmp_path, marked, answer, expected
+):
+    """ADR-016 keeps tool-separated replies and preserves unmarked rows independently."""
+    hook, emit, calls = session
+    emit("UserPromptSubmit", prompt="q", turn_id="now")
+    rows = []
+    if marked:
+        rows.extend(
+            [
+                dict(type="turn_context", payload=dict(turn_id="now")),
+                dict(type="response_item", payload=dict(type="message", role="user", content="q")),
+            ]
+        )
+    for item in [
+        dict(type="message", role="assistant", content="first"),
+        dict(type="function_call_output", output="tool"),
+        dict(type="message", role="assistant", content="second"),
+    ]:
+        rows.append(dict(type="response_item", payload=item))
+    path = tmp_path / "rollout"
+    path.write_text(
+        "".join(json.dumps(dict(row, timestamp="2026-12-05T00:00:00Z")) + "\n" for row in rows)
+    )
+    emit("Stop", turn_id="now", last_assistant_message=answer, transcript_path=str(path))
+    host_capture.drain(hook, "", -1)
+    rows = [
+        json.loads(r["journal_line"])
+        for p, b in calls
+        if p == "/v1/transcripts"
+        for r in b["records"]
+    ]
+    assert [r["message"]["content"] for r in rows if "message" in r] == expected
+
+
+def test_bad_json_field_does_not_hide_codex_tool_output_or_turn_complete():
+    """ADR-016 and SPEC C.4 keep tool output and the matching completion after malformed rows."""
+    rows = [
+        dict(type="response_item", payload=dict(type="message", role=[], content="bad")),
+        dict(type="response_item", payload=dict(type={}, role="assistant")),
+        dict(type="response_item", payload=dict(type="function_call_output", output="tool result")),
+        dict(type="event_msg", payload=dict(type=[], turn_id="t")),
+        dict(
+            type="event_msg",
+            payload=dict(type="task_complete", turn_id="other", last_agent_message="wrong"),
+        ),
+        dict(
+            type="event_msg",
+            payload=dict(type="turn_complete", turn_id="t", last_agent_message="answer"),
+        ),
+    ]
+    data = "".join(
+        json.dumps(dict(r, timestamp="2026-12-05T00:00:00Z")) + "\n" for r in rows
+    ).encode()
+    assert [r[2:4] for r in read_messages("codex", io.BytesIO(data), len(data), "file")] == [
+        ("tool", "tool result")
+    ]
+    assert turn_answer("codex", io.BytesIO(data), len(data), "t") == "answer"
+
+
+def test_unexpected_staging_error_is_local_to_one_capture(session, monkeypatch):
+    """ADR-016 keeps later captures deliverable after an unexpected staging error."""
+    hook, emit, calls = session
+    emit("SessionEnd")
+    emit("PreCompact")
+    original = host_capture.stage
+
+    def fail_first(hook, job, *args):
+        if job == 1:
+            raise RuntimeError("unexpected row")
+        original(hook, job, *args)
+
+    monkeypatch.setattr(host_capture, "stage", fail_first)
+    host_capture.drain(hook, "", -1)
+    assert hook.get("capture-error/1") and not hook.pending.exists()
+    assert any(p.startswith("/v1/compactions?") for p, b in calls)
+
+
+@pytest.mark.parametrize("args", [[], ["cluade"]])
+def test_invalid_print_config_exits_without_reading_stdin(args):
+    """Invariant 14 makes an install typo report usage even while its stdin pipe stays open."""
+    with subprocess.Popen(
+        [sys.executable, "-m", "spine.host_hook", "--print-config", *args],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as proc:
+        try:
+            proc.wait(timeout=1.5)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        assert proc.returncode == 2
+        assert "usage" in proc.stderr.read().decode().lower()
+
+
+@pytest.mark.parametrize("launch", ["module", "console"])
+def test_generated_command_runs_from_both_install_entrypoints(tmp_path, launch):
+    """Invariant 14 lets a host execute the printed callback from outside the install directory."""
+    import sysconfig
+    from pathlib import Path
+
+    command = (
+        [sys.executable, "-m", "spine.host_hook"]
+        if launch == "module"
+        else [str(Path(sysconfig.get_path("scripts")) / "osimos-memory-hook")]
+    )
+    env = dict(os.environ, HOME=str(tmp_path), OSIMOS_HOME=str(tmp_path / "data"), PATH=os.defpath)
+    config = json.loads(
+        subprocess.check_output([*command, "--print-config", "codex"], env=env, cwd=tmp_path)
+    )
+    handler = config["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    run = subprocess.run(
+        shlex.split(handler), input=b"{}", capture_output=True, env=env, cwd=tmp_path
+    )
+    assert (run.returncode, run.stdout, run.stderr) == (0, b"", b"")
+
+
+def test_multipart_answer_straddling_stop_is_backed_up_once(session, tmp_path):
+    """ADR-016 joins event and rollout text when the writer flushes the rest after Stop."""
+    hook, emit, calls = session
+    path = tmp_path / "rollout"
+
+    def append(kind, **payload):
+        with path.open("a") as f:
+            print(
+                json.dumps(dict(type=kind, timestamp="2026-12-05T00:00:00Z", payload=payload)),
+                file=f,
+            )
+
+    emit("UserPromptSubmit", turn_id="t", prompt="q")
+    append("turn_context", turn_id="t")
+    append("response_item", type="message", role="assistant", content="first")
+    emit(
+        "Stop",
+        turn_id="t",
+        transcript_path=str(path),
+        last_assistant_message="first\nsecond\nthird",
+    )
+    host_capture.drain(hook, "", -1)
+    for text in ("second", "third"):
+        append("response_item", type="message", role="assistant", content=text)
+    emit("SessionEnd", transcript_path=str(path))
+    host_capture.drain(hook, "", -1)
+    rows = [
+        json.loads(r["journal_line"])
+        for p, b in calls
+        if p == "/v1/transcripts"
+        for r in b["records"]
+    ]
+    assert (
+        "\n".join(r["message"]["content"] for r in rows if "message" in r)
+        == "q\nfirst\nsecond\nthird"
+    )
+
+
+def test_one_unreadable_rollout_row_keeps_its_good_neighbors(session, tmp_path, monkeypatch):
+    """ADR-016 isolates a broken transcript record without losing its neighboring messages."""
+    hook, emit, calls = session
+    path = tmp_path / "rollout"
+    entries = [
+        dict(
+            type="response_item", timestamp=t, payload=dict(type="message", role="user", content=s)
+        )
+        for s, t in [
+            ("before", "2026-12-05T00:00:00Z"),
+            ("bad stamp", {}),
+            ("broken", "2026-12-05T00:00:00Z"),
+            ("after", "2026-12-05T00:00:00Z"),
+        ]
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in entries))
+    original = host_capture.row_messages
+
+    def parse(host, row, position):
+        if row["payload"]["content"] == "broken":
+            raise RuntimeError("unreadable")
+        yield from original(host, row, position)
+
+    monkeypatch.setattr(host_capture, "row_messages", parse)
+    emit("PreCompact", transcript_path=str(path))
+    host_capture.drain(hook, "", -1)
+    records = [
+        json.loads(r["journal_line"])
+        for p, b in calls
+        if p == "/v1/transcripts"
+        for r in b["records"]
+    ]
+    assert [r["message"]["content"] for r in records if "message" in r] == ["before", "after"]

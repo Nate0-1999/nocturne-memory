@@ -1,6 +1,7 @@
 """Read conversation text from the two hosts' append-only JSONL formats."""
 
 import json
+from datetime import datetime
 
 
 def _text(value):
@@ -20,16 +21,16 @@ def _parts(host, row):
         item = row.get("payload") or {}
         if row.get("type") != "response_item" or not isinstance(item, dict):
             return
-        if item.get("type") == "message" and item.get("role") in {"user", "assistant"}:
+        if item.get("type") == "message" and item.get("role") in ("user", "assistant"):
             yield item["role"], _text(item.get("content"))
-        elif item.get("type") in {"function_call_output", "custom_tool_call_output"}:
+        elif item.get("type") in ("function_call_output", "custom_tool_call_output"):
             yield "tool", _text(item.get("output"))
-    elif row.get("type") in {"assistant", "user"} and not row.get("isMeta"):
+    elif row.get("type") in ("assistant", "user") and not row.get("isMeta"):
         msg = row.get("message") or {}
         if not isinstance(msg, dict):
             return
         role, content = msg.get("role"), msg.get("content")
-        if role not in {"user", "assistant"}:
+        if role not in ("user", "assistant"):
             return
         if isinstance(content, str):
             yield role, content
@@ -52,20 +53,35 @@ def read_rows(stream, end):
             break
         try:
             row = json.loads(raw)
-        except (UnicodeError, ValueError):
+        except (UnicodeError, ValueError, RecursionError):
             continue
         if isinstance(row, dict):
             yield offset, row
 
 
 def row_messages(host, row, position):
-    if not row.get("timestamp"):
+    stamp = row.get("timestamp")
+    if not isinstance(stamp, str):
         return
+    try:
+        if datetime.fromisoformat(stamp).tzinfo is None:
+            return
+    except ValueError:
+        return
+    cwd = row.get("cwd")
     payload = row.get("payload")
     uid = row.get("uuid") or (payload.get("id") if isinstance(payload, dict) else None) or position
     for index, (role, content) in enumerate(_parts(host, row)):
         if content:
-            yield f"{uid}:{index}", row["timestamp"], role, content, row.get("cwd")
+            mid = f"{uid}:{index}"
+            try:
+                mid.encode()
+                content.encode()
+                if isinstance(cwd, str):
+                    cwd.encode()
+            except UnicodeEncodeError:
+                continue
+            yield mid, stamp, role, content, cwd if isinstance(cwd, str) else None
 
 
 def read_messages(host, stream, end, source):
@@ -86,7 +102,7 @@ def turn_answer(host, stream, end, turn):
                 active = payload.get("turn_id")
             if row.get("type") == "event_msg" and payload.get("turn_id") == turn:
                 if (
-                    payload.get("type") in {"task_complete", "turn_complete"}
+                    payload.get("type") in ("task_complete", "turn_complete")
                     and isinstance(payload.get("last_agent_message"), str)
                     and payload["last_agent_message"].strip()
                 ):

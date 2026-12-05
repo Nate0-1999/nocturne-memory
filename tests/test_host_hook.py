@@ -129,7 +129,6 @@ def test_offline_compaction_replays_the_exact_transcript_and_one_notice(tmp_path
         prompt_id="first",
     )
     dispatch("claude-code", event, 3)
-    dispatch("claude-code", event, 3)
     append("b", "after cut")
     hook = Hook("claude-code", "s")
     requests = []

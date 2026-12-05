@@ -832,3 +832,36 @@ async def test_late_compaction_and_replayed_close_partition_the_backed_up_exchan
     assert "cutword" in prompts[-1] and "closeword" not in prompts[-1]
     if close_word:
         assert close_word in prompts[0] and "cutword" not in prompts[0]
+
+
+@pytest.mark.parametrize("first,second", [("compaction", "close"), ("close", "compaction")])
+async def test_sequential_online_boundaries_extract_one_span(
+    memory_app, memory_client, first, second
+):
+    """A-057 keeps successive host boundaries at a completed tail from repeating model work."""
+    from datetime import UTC, datetime
+
+    from spine.ids import conversation_id
+
+    host, session = "codex", "online"
+    thread = str(conversation_id("local", host, session))
+    marker = dict(record_type="host_extraction_boundary", tail_message_id="word")
+    rows = [message("word", None, datetime.now(UTC)), dict(marker, reason=first, after=None)]
+    provider = ScriptedExtractor(
+        *[dict(working_summary="one span", open_loops=[], candidates=[])] * 2
+    )
+    memory_app.state.extractor.provider = provider
+    for reason in (first, second):
+        await backup(memory_client, thread, rows)
+        result = await memory_client.post(
+            "/v1/conversation-extractions",
+            json=dict(principal_id="local", host=host, thread=session, tail="word", reason=reason),
+        )
+        assert result.is_success, result.text
+        rows.extend(
+            [
+                dict(record_type="extraction", tail_message_id="word"),
+                dict(marker, reason=second, after="word"),
+            ]
+        )
+    assert len(provider.calls) == 1

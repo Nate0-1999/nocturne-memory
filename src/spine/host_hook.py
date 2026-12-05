@@ -229,8 +229,16 @@ def dispatch(host, event, timeout):
 def main():
     os.umask(0o077)
     try:
-        if sys.argv[1:2] == ["--print-config"] and sys.argv[2:] in (["codex"], ["claude-code"]):
-            command = shlex.join([os.path.abspath(sys.argv[0]), sys.argv[2]])
+        if sys.argv[1:2] == ["--print-config"]:
+            if sys.argv[2:] not in (["codex"], ["claude-code"]):
+                print(
+                    "usage: osimos-memory-hook --print-config {codex,claude-code}", file=sys.stderr
+                )
+                sys.exit(2)
+            executable = [os.path.abspath(sys.argv[0])]
+            if __name__ == "__main__":
+                executable = [sys.executable, "-m", "spine.host_hook"]
+            command = shlex.join([*executable, sys.argv[2]])
             handler = [{"hooks": [{"type": "command", "command": command, "timeout": 5}]}]
             names = ["SessionStart", "UserPromptSubmit", "Stop", "PreCompact", "SessionEnd"]
             print(json.dumps({"hooks": dict.fromkeys(names, handler)}, indent=2))

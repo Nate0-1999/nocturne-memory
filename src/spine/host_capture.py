@@ -70,9 +70,7 @@ def enqueue(hook, event, turn):
             [name, turn, source, end, answer, event.get("trigger"), event.get("reason")]
         )
         notice = mint_ulid()
-        identity = (
-            notice if not source and name != "Stop" else hashlib.sha256(key.encode()).hexdigest()
-        )
+        identity = hashlib.sha256(key.encode()).hexdigest() if name == "Stop" else notice
         payload = dict(
             name=name,
             path=path,
@@ -193,9 +191,19 @@ def conversation(hook, event, fd):
         stamp, content = entry
         key = f"text/{turn}/{role}"
         digest = hashlib.sha256(content.encode()).hexdigest()
-        if hook.get(key) not in (["file", digest], ["event", digest]):
-            hook.put(key, ["event", digest])
-            yield f"{turn}:{role}", stamp, role, content, event["cwd"]
+        if hook.get(key) in (["file", digest], ["event", digest]) or hook.get(
+            f"{key}/file/{digest}"
+        ):
+            return
+        lines = content.split("\n")
+        count, chain = hook.get(key + "/joined", [0, ""])
+        if count and len(lines) >= count and joined_digest("", lines[:count]) == chain:
+            lines = lines[count:]
+        if not lines:
+            return
+        hook.put(key, ["event", digest])
+        hook.put(key + "/pending", [hashlib.sha256(line.encode()).hexdigest() for line in lines])
+        yield f"{turn}:{role}", stamp, role, "\n".join(lines), event["cwd"]
 
     if end > cursor or (find_answer and end):
         with os.fdopen(os.dup(fd), "rb") if fd is not None else open(event["path"], "rb") as stream:
@@ -209,19 +217,34 @@ def conversation(hook, event, fd):
             for offset, row in read_rows(stream, end):
                 if row.get("type") == "turn_context" and isinstance(row.get("payload"), dict):
                     active = row["payload"].get("turn_id")
-                row_turn = row.get("promptId") or active or turn
-                parts = list(row_messages(hook.host, row, f"{source}-{offset}"))
+                row_turn = active if hook.host == "codex" else row.get("promptId")
+                try:
+                    parts = list(row_messages(hook.host, row, f"{source}-{offset}"))
+                except Exception as exc:
+                    hook.put(f"transcript-error/{source}/{offset}", f"{type(exc).__name__}: {exc}")
+                    continue
                 supplied = set()
                 # Compare the host event to the whole text of a multipart message.
                 for role in {part[2] for part in parts}:
-                    if not row_turn or role == "tool":
+                    if not isinstance(row_turn, str) or not row_turn or role == "tool":
                         continue
                     content = "\n".join(part[3] for part in parts if part[2] == role)
                     key = f"text/{row_turn}/{role}"
                     digest = hashlib.sha256(content.encode()).hexdigest()
-                    if hook.get(key) == ["event", digest]:
+                    lines = content.split("\n")
+                    pending = hook.get(key + "/pending", [])
+                    hashes = [hashlib.sha256(line.encode()).hexdigest() for line in lines]
+                    if pending[: len(lines)] == hashes:
                         supplied.add(role)
-                    hook.put(key, ["file", digest])
+                        hook.put(key + "/pending", pending[len(lines) :])
+                        hook.put(key, ["file", digest])
+                    elif hook.get(key) == ["event", digest]:
+                        # Receipts from installations before line-level reconciliation.
+                        supplied.add(role)
+                        hook.put(key, ["file", digest])
+                    hook.put(f"{key}/file/{digest}", True)
+                    count, chain = hook.get(key + "/joined", [0, ""])
+                    hook.put(key + "/joined", [count + len(lines), joined_digest(chain, lines)])
                 if parts and row_turn == turn and parts[0][2] != "user":
                     yield from fallback("user", event["prompt"])
                 yield from (part for part in parts if part[2] not in supplied)
@@ -229,6 +252,14 @@ def conversation(hook, event, fd):
             hook.put("offset/" + source, stream.tell())
     yield from fallback("user", event["prompt"])
     yield from fallback("assistant", [event["timestamp"], event_answer])
+
+
+def joined_digest(previous, lines):
+    """Compare newline-joined text across capture boundaries without storing a second transcript."""
+    digest = bytes.fromhex(previous)
+    for line in lines:
+        digest = hashlib.sha256(digest + line.encode()).digest()
+    return digest.hex()
 
 
 def upload(hook):
@@ -306,20 +337,19 @@ def drain(hook, identity, fd):
             "SELECT id,identity,payload FROM captures "
             "WHERE boundary IS NULL AND payload IS NOT NULL ORDER BY id"
         ).fetchall():
-            event = json.loads(raw)
             try:
-                stage(hook, job, event, fd if key == identity and fd >= 0 else None)
-            except OSError as exc:
-                # The original byte range may be gone. Keep the event and its
-                # own known text at this position, without advancing the file cursor.
-                with hook.db:
-                    hook.put(f"capture-error/{job}", str(exc))
+                event = json.loads(raw)
                 try:
-                    stage(hook, job, dict(event, source="", end=0), None)
-                except OSError as fallback_error:
+                    stage(hook, job, event, fd if key == identity and fd >= 0 else None)
+                except OSError as exc:
+                    # Keep the host's event text when its original file is gone.
                     with hook.db:
-                        hook.put(f"capture-error/{job}", f"{exc}; fallback: {fallback_error}")
-                        hook.db.execute("UPDATE captures SET payload=NULL WHERE id=?", (job,))
+                        hook.put(f"capture-error/{job}", str(exc))
+                    stage(hook, job, dict(event, source="", end=0), None)
+            except Exception as exc:
+                with hook.db:
+                    hook.put(f"capture-error/{job}", f"{type(exc).__name__}: {exc}")
+                    hook.db.execute("UPDATE captures SET payload=NULL WHERE id=?", (job,))
     with (hook.directory / "send.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         upload(hook)
@@ -328,8 +358,13 @@ def drain(hook, identity, fd):
             WHERE payload IS NOT NULL AND boundary IS NOT NULL ORDER BY id
         """).fetchall()
         for row in pending:
-            with suppress(OSError, ValueError, http.client.HTTPException):
+            try:
                 deliver(hook, row)
+            except (OSError, http.client.HTTPException):
+                continue
+            except Exception as exc:
+                with hook.db:
+                    hook.put(f"capture-error/{row[0]}", f"{type(exc).__name__}: {exc}")
         with hook.db:
             hook.db.execute("BEGIN IMMEDIATE")
             if not hook.db.execute(

@@ -73,8 +73,9 @@ class ConversationExtractor:
                     after = row["after"]
                 continue
             if requested_tail and requested_tail == tail:
-                # The cut markers for this message precede any later messages.
-                break
+                # Keep the snapshot frozen but read later markers for this tail.
+                # A completed extraction can append a receipt between two cuts.
+                continue
             if kind == "message":
                 message = row.get("message", {})
                 if mid := message.get("message_id"):
