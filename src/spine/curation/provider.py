@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Protocol
@@ -17,7 +18,12 @@ from spine.curation.contracts import (
 )
 from spine.curation.policy import CuratorPolicy, configured_model
 from spine.ids import mint_ulid
-from spine.model_policy import ModelPolicyResolver, OpenRouterCatalogClient
+from spine.model_policy import (
+    ModelPolicyResolver,
+    OpenRouterCatalogClient,
+    filter_supported_parameters,
+    rejected_parameter,
+)
 from spine.spend.contracts import SpendEventInput
 from spine.spend.service import SpendService
 
@@ -98,8 +104,12 @@ class OpenRouterBackgroundProvider:
         self._owns_client = client is None
         self._policy = policy
         self._static_model = configured_model(model, base_url)
-        self._catalog = OpenRouterCatalogClient(api_key, base_url=base_url)
+        self._catalog = OpenRouterCatalogClient(api_key, base_url=base_url, http_client=client)
         self._run_models: dict[tuple[str, str], str] = {}
+
+    @property
+    def provider_name(self) -> str:
+        return self._provider
 
     @property
     def configured_model(self):
@@ -130,6 +140,49 @@ class OpenRouterBackgroundProvider:
             self._run_models[key] = cached
         return cached
 
+    async def post_completion(self, body, *, timeout, retry_stalls=False):
+        """Keep the chosen model and spend at most one retry on this request."""
+        supported = await self._catalog.parameters_for(body["model"])
+        body = {
+            **body,
+            **filter_supported_parameters({"temperature": 0}, supported),
+            **background_provider_routing(self._endpoint),
+        }
+        if self._provider != "openrouter":
+            body.pop("usage", None)
+
+        async def send():
+            return await self._client.post(
+                self._endpoint,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json=body,
+                timeout=timeout,
+            )
+
+        try:
+            response = await send()
+        except httpx.TimeoutException as exc:
+            if not retry_stalls:
+                raise
+            meta = {"went_back_after": type(exc).__name__}
+        else:
+            if response.status_code == 400:
+                try:
+                    error = response.json()
+                except ValueError:
+                    error = response.text
+                name = rejected_parameter(400, error, body)
+                if name is None:
+                    return response, {}
+                del body[name]
+                meta = {"omitted_parameter": name}
+            elif retry_stalls and (response.status_code == 429 or response.is_server_error):
+                meta = {"went_back_after": f"HTTP {response.status_code}"}
+            else:
+                return response, {}
+        logging.getLogger(__name__).info("Retrying background completion: %s", meta)
+        return await send(), meta
+
     async def complete(
         self,
         messages: list[dict[str, str]],
@@ -142,15 +195,11 @@ class OpenRouterBackgroundProvider:
     ) -> str:
         role = "curator verdict" if finding else "extractor"
         try:
-            response = await self._client.post(
-                self._endpoint,
-                headers={"Authorization": f"Bearer {self._api_key}"},
-                json={
+            response, retry = await self.post_completion(
+                {
                     "model": model,
-                    "temperature": 0,
                     "messages": messages,
                     "response_format": {"type": "json_object"},
-                    **background_provider_routing(self._endpoint),
                 },
                 timeout=self._timeout,
             )
@@ -174,6 +223,7 @@ class OpenRouterBackgroundProvider:
             principal_id=principal_id,
             finding=finding,
             model=model,
+            retry=retry,
         )
         try:
             content = payload["choices"][0]["message"]["content"]
@@ -193,6 +243,7 @@ class OpenRouterBackgroundProvider:
         principal_id: str,
         finding: HealthFinding | None,
         model: str,
+        retry: dict[str, str],
     ) -> None:
         data = payload if isinstance(payload, dict) else {}
         usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
@@ -222,6 +273,7 @@ class OpenRouterBackgroundProvider:
             ref=response.headers.get("x-request-id")
             or (f"curator:{run_uid}:{finding.ordinal}" if finding else f"extractor:{event_uid}"),
             meta={
+                **retry,
                 **({"finding_kind": finding.kind} if finding else {}),
                 "prompt_tokens": _json_int(usage.get("prompt_tokens")),
                 "completion_tokens": _json_int(usage.get("completion_tokens")),

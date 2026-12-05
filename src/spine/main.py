@@ -239,6 +239,7 @@ def create_app(
         embeddings=embedding_provider,
         spend=spend_service,
         curator=curator_verdict_provider,
+        provider=owned_curator_provider or extractor_provider,
     )
     learner_service.compaction_learner = compaction_learner
     m2k_service = M2KService(
@@ -268,9 +269,9 @@ def create_app(
             idle_task.cancel()
             with suppress(asyncio.CancelledError):
                 await idle_task
+            await learner_worker.stop()
             if extractor_provider:
                 await extractor_provider.aclose()
-            await learner_worker.stop()
             if curator_worker_enabled:
                 await curator_worker.stop()
             if owned_engine is not None:

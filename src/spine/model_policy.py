@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -20,6 +22,48 @@ _CATALOG_TTL_SECONDS = 24 * 60 * 60
 _LOG_PRECISION = 48
 
 logger = logging.getLogger(__name__)
+
+
+def filter_supported_parameters(settings, supported):
+    """An unpublished parameter list preserves the caller's existing settings."""
+    return settings if supported is None else {k: v for k, v in settings.items() if k in supported}
+
+
+def rejected_parameter(status: int, error: object, settings: Mapping) -> str | None:
+    """Only drop a sent, optional field that a 400 identifies as unsupported."""
+    if status != 400:
+        return None
+    if isinstance(error, dict):
+        error = error.get("error", error)
+    detail = error if isinstance(error, dict) else {}
+    metadata = detail.get("metadata")
+    if isinstance(metadata, dict) and isinstance(raw := metadata.get("raw"), str):
+        try:
+            upstream = json.loads(raw)
+        except ValueError:
+            upstream = raw
+        if name := rejected_parameter(status, upstream, settings):
+            return name
+    message = str(detail.get("message", error)).casefold()
+    if not (
+        str(detail.get("code", "")).startswith("unsupported_")
+        or re.search(
+            r"unsupported|not supported|does not support|unrecognized|unknown parameter"
+            r"|only (?:the )?default .*supported",
+            message,
+        )
+    ):
+        return None
+    for key in ("temperature", "usage", "openrouter_usage"):
+        name = "usage" if key == "openrouter_usage" else key
+        if key not in settings:
+            continue
+        if param := detail.get("param"):
+            if param in (name, key):
+                return key
+        elif re.search(rf"\b(?:{name}|{key})\b", message):
+            return key
+    return None
 
 
 class ModelPolicyConfigurationError(ValueError):
@@ -486,7 +530,30 @@ class OpenRouterCatalogClient:
         self._cached: ModelCatalog | None = None
         self._cached_at_monotonic: float | None = None
         self._named_routes: dict[str, tuple[ModelRoute, datetime]] = {}
+        self._parameter_listing: dict[str, frozenset[str] | None] = {}
+        self._parameters_until = 0.0
         self._lock = asyncio.Lock()
+
+    async def parameters_for(self, model_id: str) -> frozenset[str] | None:
+        """A background request needs only /models, even when the source lists no window."""
+        if cached := self._fresh_cache():
+            return next(
+                (m.supported_parameters for m in cached.listing if m.model_id == model_id), None
+            )
+        async with self._lock:
+            if self._monotonic() >= self._parameters_until:
+                try:
+                    response = await self._request_client().get(
+                        f"{self._base_url}/models",
+                        headers={"Authorization": f"Bearer {self._api_key}"},
+                        timeout=10,
+                    )
+                    listing = parse_model_listing(_response_json(response, "models"))
+                except (httpx.HTTPError, ModelCatalogUnavailable, ValueError):
+                    return self._parameter_listing.get(model_id)
+                self._parameter_listing = {m.model_id: m.supported_parameters for m in listing}
+                self._parameters_until = self._monotonic() + _CATALOG_TTL_SECONDS
+            return self._parameter_listing.get(model_id)
 
     async def load(self) -> ModelCatalog:
         cached = self._fresh_cache()
