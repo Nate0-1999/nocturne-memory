@@ -252,15 +252,17 @@ def main():
             raise TimeoutError("hook deadline")
 
         signal.signal(signal.SIGALRM, expired)
-        signal.setitimer(signal.ITIMER_REAL, timeout)
-        result = dispatch(sys.argv[1], json.load(sys.stdin), timeout)
+        try:
+            signal.setitimer(signal.ITIMER_REAL, timeout)
+            result = dispatch(sys.argv[1], json.load(sys.stdin), timeout)
+        finally:
+            signal.signal(signal.SIGALRM, signal.SIG_IGN)
+            signal.setitimer(signal.ITIMER_REAL, 0)
         if result:
             print(json.dumps(result), flush=True)
     except Exception:
         # Hook failures must never interrupt a host prompt.
         return
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 if __name__ == "__main__":

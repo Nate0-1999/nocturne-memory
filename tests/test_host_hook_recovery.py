@@ -567,3 +567,20 @@ def test_one_unreadable_rollout_row_keeps_its_good_neighbors(session, tmp_path, 
         for r in b["records"]
     ]
     assert [r["message"]["content"] for r in records if "message" in r] == ["before", "after"]
+
+
+def test_deadline_during_timer_cleanup_is_silent(monkeypatch, capsys):
+    """Invariant 14 keeps an expiring foreground alarm silent even as the request exits."""
+    from spine import host_hook
+
+    def timer(which, seconds):
+        if seconds == 0:
+            raise TimeoutError("hook deadline")
+
+    monkeypatch.setattr(host_hook.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(host_hook.signal, "setitimer", timer)
+    monkeypatch.setattr(os, "umask", lambda *_: None)
+    monkeypatch.setattr(sys, "argv", ["hook", "codex"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
+    host_hook.main()
+    assert capsys.readouterr() == ("", "")
