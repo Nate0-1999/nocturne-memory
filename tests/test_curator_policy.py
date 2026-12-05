@@ -55,6 +55,8 @@ async def test_curator_policy_selects_real_request_model_and_stays_fixed_for_a_p
     first, second = mint_ulid(), mint_ulid()
 
     def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": []})
         payload = json.loads(request.content)
         calls.append(payload["model"])
         # M8BM / A-086: the broker must honor JSON and retain unknown-precision hosts.
@@ -163,6 +165,8 @@ async def test_a_verdict_missing_its_payload_goes_back_once_with_the_rule(
         answers[0] = {**answers[1], "keywords": [f"term{i}" for i in range(8)]}
 
     def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": []})
         bodies.append(json.loads(request.content))
         return httpx.Response(
             200, json={"choices": [{"message": {"content": json.dumps(answers.pop(0))}}]}
