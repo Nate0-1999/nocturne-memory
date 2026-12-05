@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from spine.contracts import MemoryAllocation, MemoryFeatures, PrepareResponse, ScoredMemoryCard
 from spine.db.memory import write_injection_stats
 from spine.db.models import (
+    ExtractionReceipt,
     InjectionEvent,
     MemoryRevision,
     MemoryUnit,
@@ -45,6 +46,17 @@ from spine.inject.scorer import (
 _EMBEDDING_DIMENSIONS = 1536
 _FTS_CANDIDATE_POOL = 50
 _MAX_TRANSACTION_ATTEMPTS = 3
+# Extraction candidate keys require a nonempty principal. Empty prepare receipts
+# use the remaining partition and keep the real turn identity in the result.
+_EMPTY_RECEIPT_NAMESPACE = ""
+_EMPTY_PREPARE = "inject/prepare:empty"
+
+
+async def empty_prepare_receipt(session: AsyncSession, injection_id: UUID) -> dict[str, str] | None:
+    receipt = await session.get(ExtractionReceipt, (_EMPTY_RECEIPT_NAMESPACE, injection_id))
+    return (
+        receipt.result if receipt is not None and receipt.request_hash == _EMPTY_PREPARE else None
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -161,24 +173,44 @@ class PrepareService:
                 )
         return {str(item.candidate.memory_id): item.score for item in items}
 
-    async def record_missed_member(
-        self, session: AsyncSession, source: Mapping[str, Any], memory_id: UUID, rank: int
-    ) -> bool:
-        """Score one human addition under the batch's saved generation and prompt."""
+    async def embed_missed_member(
+        self, injection_id: UUID, memory_id: UUID, principal_id: str | None
+    ) -> tuple[PrepareCommand, ScorerConfig, Sequence[float]] | None:
+        """Recover the original turn and release its read transaction before embedding."""
+        event = InjectionEvent.__table__
+        # Prefer the member itself. A replay needs no provider call.
+        source_query = (
+            select(event)
+            .where(event.c.injection_id == injection_id)
+            .order_by(
+                (event.c.memory_id == memory_id).desc(), event.c.rank, event.c.memory_id, event.c.id
+            )
+            .limit(1)
+        )
+        async with self._session_factory() as session:
+            source = (await session.execute(source_query)).mappings().first()
+            if source is None or source["memory_id"] == memory_id:
+                return None
+            if principal_id is not None and principal_id != source["principal_id"]:
+                return None
+            stored = await session.get(DatabaseScorerConfig, source["scorer_version"])
+            if stored is None:
+                return None
+            config = ScorerConfig.from_mappings(
+                version=stored.version, weights=stored.weights, params=stored.params
+            )
         frozen = source["features"]
         location = frozen.get("_location")
         allocation = frozen.get("_prepare")
         if (
-            not isinstance(location, Mapping)
+            not (source.get("prompt_text") or "").strip()
+            or not isinstance(location, Mapping)
             or not {"cwd", "where"}.issubset(location)
             or not isinstance(allocation, Mapping)
             or not (MemoryAllocation.model_fields.keys() | {"model_context_tokens"})
             <= allocation.keys()
         ):
-            return False
-        config = await session.get(DatabaseScorerConfig, source["scorer_version"])
-        if config is None:
-            return False
+            return None
         command = PrepareCommand(
             thread_id=source["thread_id"],
             agent_id=source["agent_id"],
@@ -191,15 +223,25 @@ class PrepareService:
             prompt=source["prompt_text"],
             model_context_tokens=allocation["model_context_tokens"],
         )
+        return command, config, await self._embed_prompt(command)
+
+    async def record_missed_member(
+        self,
+        session: AsyncSession,
+        source: Mapping[str, Any],
+        memory_id: UUID,
+        rank: int,
+        embedded: tuple[PrepareCommand, ScorerConfig, Sequence[float]],
+    ) -> None:
+        """Score the active head after the caller rechecks membership under the batch lock."""
+        command, config, embedding = embedded
         items = await _score_members(
             session,
             command,
             [memory_id],
-            await self._embed_prompt(command),
+            embedding,
             source["ts"],
-            ScorerConfig.from_mappings(
-                version=config.version, weights=config.weights, params=config.params
-            ),
+            config,
             "feedback",
         )
         if not items:
@@ -216,11 +258,14 @@ class PrepareService:
             actor_class="human",
             outcome="mid_thread_added",
             allocation=MemoryAllocation.model_validate(
-                {k: v for k, v in allocation.items() if k != "model_context_tokens"}
+                {
+                    k: v
+                    for k, v in source["features"]["_prepare"].items()
+                    if k != "model_context_tokens"
+                }
             ),
         )
         await session.execute(insert(InjectionEvent).values(**values))
-        return True
 
     async def prepare(self, command: PrepareCommand) -> PrepareResponse:
         """Embed a prompt, freeze one thread snapshot, score, and log atomically."""
@@ -748,6 +793,19 @@ async def _insert_events(
             )
     if values:
         await session.execute(insert(InjectionEvent.__table__), values)
+    else:
+        session.add(
+            ExtractionReceipt(
+                principal_id=_EMPTY_RECEIPT_NAMESPACE,
+                candidate_id=injection_id,
+                request_hash=_EMPTY_PREPARE,
+                result={
+                    "principal_id": command.principal_id,
+                    "machine_id": command.machine_id,
+                    "thread_id": str(command.thread_id),
+                },
+            )
+        )
     return values
 
 

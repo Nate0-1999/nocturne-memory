@@ -248,6 +248,7 @@ async def _insert_passive_disposition(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     gate: int,
+    outcome: str = "auto_entered",
 ) -> None:
     """Append one authentic autonomous keep without inventing a human signal."""
 
@@ -279,7 +280,7 @@ async def _insert_passive_disposition(
                 rank=1,
                 shown_as="injected",
                 actor_class="passive",
-                outcome="auto_entered",
+                outcome=outcome,
                 ts=datetime(2026, 8, 3, tzinfo=UTC) + timedelta(hours=gate),
             )
         )
@@ -1193,3 +1194,44 @@ async def test_learner_run_receipts_are_database_enforced_append_only(
         runs = (await session.execute(select(LearnerRun))).scalars().all()
     assert len(runs) == 1
     assert runs[0].trigger == "manual"
+
+
+async def test_signal_25_wakes_real_worker_and_excludes_verification(
+    memory_session_factory, memory_app, memory_client, monkeypatch
+):
+    """A-051: the worker evaluates the twenty-fifth counted row without compaction."""
+    await _reset_proposals(memory_session_factory)
+    service = _service(memory_session_factory, min_dispositions=25)
+    observed = asyncio.Queue()
+    retrain = service.retrain_if_due
+
+    async def check():
+        result = await retrain()
+        await observed.put(result)
+        return result
+
+    monkeypatch.setattr(service, "retrain_if_due", check)
+    for gate in range(12):
+        await _insert_gate(memory_session_factory, gate=gate + 1)
+    await _insert_gate(memory_session_factory, gate=13, machine_id="m2z4-verification")
+    await _insert_passive_disposition(memory_session_factory, gate=14, outcome="auto_exited")
+    worker = LearnerWorker(service)
+    monkeypatch.setattr(memory_app.state, "learner_worker", worker)
+    worker.start()
+    try:
+        assert await asyncio.wait_for(observed.get(), 4) is None
+        feedback = {
+            "injection_id": str(UUID(int=14)),
+            "memory_id": str(UUID(int=3)),
+            "signal": "mid_thread_added",
+        }
+        assert (await memory_client.post("/v1/feedback", json=feedback)).status_code == 200
+        result = await asyncio.wait_for(observed.get(), 4)
+        assert result.eligible_dispositions == 25
+        assert (await memory_client.post("/v1/feedback", json=feedback)).status_code == 200
+        assert await asyncio.wait_for(observed.get(), 4) is None
+    finally:
+        await worker.stop()
+    async with memory_session_factory() as session:
+        run = (await session.scalars(select(LearnerRun))).one()
+        assert (run.trigger, run.eligible_dispositions) == ("background", 25)

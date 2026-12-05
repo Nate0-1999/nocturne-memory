@@ -35,7 +35,7 @@ from spine.db.models import InjectionEvent, MemoryRevision, MemoryUnit, ScorerCo
 from spine.ids import mint_ulid
 from spine.inject.citation import cited_memory_ids
 from spine.inject.renderer import render_final_block
-from spine.inject.service import PrepareService
+from spine.inject.service import PrepareService, empty_prepare_receipt
 from spine.memory.service import contract_memory_from_snapshot
 
 RemovalReason = Literal["not_relevant", "wrong", "never"]
@@ -103,11 +103,10 @@ class DecisionService:
     """Own commit and feedback outcomes plus their atomic C.2 head changes."""
 
     def __init__(
-        self, session_factory: async_sessionmaker[AsyncSession], prepare: PrepareService, owner: str
+        self, session_factory: async_sessionmaker[AsyncSession], prepare: PrepareService
     ) -> None:
         self._session_factory = session_factory
         self._prepare = prepare
-        self._owner = owner
 
     async def restore(self, thread_id: UUID, principal_id: str) -> RestoredInjection | None:
         """A-070: recover recorded decisions without preparing or learning again."""
@@ -327,11 +326,18 @@ class DecisionService:
         async with self._session_factory() as session, session.begin():
             await _lock_injection(session, command.injection_id)
             events = await _load_batch_for_update(session, command.injection_id)
+            if not events and not await empty_prepare_receipt(session, command.injection_id):
+                raise InjectionNotFoundError(str(command.injection_id))
             delivered = None if command.memory_ids is None else set(command.memory_ids)
-            if events and delivered and delivered.difference(e["memory_id"] for e in events):
-                raise InvalidCommitChoicesError(
-                    "A delivered memory does not belong to this injection."
+            missing = (delivered or set()).difference(e["memory_id"] for e in events)
+            if missing:
+                marks = _ungraded_members(command.injection_id).where(
+                    MemoryRevision.memory_id.in_(missing)
                 )
+                if missing.difference(await session.scalars(marks)):
+                    raise InvalidCommitChoicesError(
+                        "A delivered memory does not belong to this injection."
+                    )
             selected = {
                 e["memory_id"]: e
                 for e in events
@@ -352,6 +358,12 @@ class DecisionService:
     async def feedback(self, command: FeedbackCommand) -> FeedbackResponse:
         """Record one exactly-once mid-thread feedback transition."""
 
+        principal = command.principal_id
+        embedded = None
+        if command.signal == "mid_thread_added":
+            embedded = await self._prepare.embed_missed_member(
+                command.injection_id, command.memory_id, principal
+            )
         async with self._session_factory() as session:
             async with session.begin():
                 await _lock_injection(session, command.injection_id)
@@ -362,24 +374,31 @@ class DecisionService:
                             f"injection {command.injection_id} has no memory {command.memory_id}"
                         )
                     batch = await _load_batch_for_update(session, command.injection_id)
-                    source = batch[0] if batch else None
-                    if (
-                        source
-                        and command.principal_id
-                        and source["principal_id"] != command.principal_id
-                    ):
+                    source = (
+                        batch[0]
+                        if batch
+                        else await empty_prepare_receipt(session, command.injection_id)
+                    )
+                    if source is None:
+                        raise InjectionNotFoundError(str(command.injection_id))
+                    if not batch and principal is None:
+                        raise InvalidCommitChoicesError("An empty injection requires principal_id.")
+                    if principal is not None and principal != source["principal_id"]:
                         raise InvalidCommitChoicesError(
                             "The injection belongs to a different principal."
                         )
-                    if not source or not await self._prepare.record_missed_member(
-                        session,
-                        source,
-                        command.memory_id,
-                        max(row["rank"] for row in batch) + 1,
-                    ):
-                        await _ungraded_add(session, command, source, self._owner)
+                    if embedded is None:
+                        await _ungraded_add(session, command, source)
+                    else:
+                        await self._prepare.record_missed_member(
+                            session,
+                            source,
+                            command.memory_id,
+                            max(row["rank"] for row in batch) + 1,
+                            embedded,
+                        )
                     return FeedbackResponse(ok=True)
-                if command.principal_id and event["principal_id"] != command.principal_id:
+                if principal is not None and principal != event["principal_id"]:
                     raise InvalidCommitChoicesError(
                         "The injection belongs to a different principal."
                     )
@@ -413,27 +432,30 @@ class DecisionService:
                 return FeedbackResponse(ok=True)
 
 
+def _ungraded_reason(injection_id: UUID) -> str:
+    return f"Should have been injected · {injection_id} · ungraded (turn context unavailable)"
+
+
+def _ungraded_members(injection_id: UUID):
+    return select(MemoryRevision.memory_id).where(
+        MemoryRevision.editor == "system:feedback",
+        MemoryRevision.reason == _ungraded_reason(injection_id),
+    )
+
+
 async def _ungraded_add(
-    session: AsyncSession, command: FeedbackCommand, source: Mapping[str, Any] | None, owner: str
+    session: AsyncSession, command: FeedbackCommand, source: Mapping[str, Any]
 ) -> None:
     """Keep the human mark in revision history when a batch has no replay context."""
-    principal = source["principal_id"] if source else command.principal_id or owner
     heads = await _load_heads_for_update(session, {command.memory_id})
     head = heads.get(command.memory_id)
-    if not head or head["principal_id"] != principal or head["status"] != "active":
+    if not head or head["principal_id"] != source["principal_id"] or head["status"] != "active":
         raise InvalidCommitChoicesError(
             "The added memory must be an active memory of this principal."
         )
-    reason = (
-        f"Should have been injected · {command.injection_id} · ungraded (turn context unavailable)"
-    )
     if await session.scalar(
-        select(MemoryRevision.rev_uid)
-        .where(
-            MemoryRevision.memory_id == command.memory_id,
-            MemoryRevision.editor == "system:feedback",
-            MemoryRevision.reason == reason,
-        )
+        _ungraded_members(command.injection_id)
+        .where(MemoryRevision.memory_id == command.memory_id)
         .limit(1)
     ):
         return
@@ -444,8 +466,8 @@ async def _ungraded_add(
             expected_revision=head["revision"],
             rev_uid=mint_ulid(),
             editor="system:feedback",
-            origin_machine_id=source["machine_id"] if source else "feedback",
-            reason=reason,
+            origin_machine_id=source["machine_id"],
+            reason=_ungraded_reason(command.injection_id),
             changes=MemoryUnitChanges(stats=_increment_stat(head["stats"], "ungraded_adds")),
         ),
     )

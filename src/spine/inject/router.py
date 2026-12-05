@@ -27,6 +27,7 @@ from spine.inject.annotations import (
 from spine.inject.decisions import (
     CommitCommand,
     DecisionService,
+    DecisionStateError,
     FeedbackCommand,
     InjectionNotFoundError,
     InvalidCommitChoicesError,
@@ -259,6 +260,10 @@ async def answer(
 ) -> InjectionAnswerResult | ProblemJSONResponse:
     try:
         result = await _decision_service(request).answer(body)
+    except InjectionNotFoundError as error:
+        return _decision_problem(request, 404, "Not Found", str(error))
+    except (DecisionStateError, OutcomeConflictError) as error:
+        return _decision_problem(request, 409, "Conflict", str(error))
     except InvalidCommitChoicesError as error:
         return _decision_problem(request, 422, "Unprocessable Content", str(error))
     _learner_worker(request).notify()
@@ -293,7 +298,7 @@ async def feedback(
         return _decision_problem(request, 422, "Unprocessable Content", str(error))
     except InjectionNotFoundError as error:
         return _decision_problem(request, 404, "Not Found", str(error))
-    except OutcomeConflictError as error:
+    except (DecisionStateError, OutcomeConflictError) as error:
         return _decision_problem(request, 409, "Conflict", str(error))
 
 
