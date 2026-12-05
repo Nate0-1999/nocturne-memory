@@ -68,9 +68,9 @@ class ConversationExtractor:
             if kind == "message":
                 message = row.get("message", {})
                 if mid := message.get("message_id"):
-                    parent = message.get("parentId", parents.get(mid, tail))
-                    if parent != mid:
-                        parents[mid] = parent
+                    parent = message.get("parentId")
+                    # An old retried snapshot can repeat its own ID; keep its recorded parent.
+                    parents[mid] = parents.get(mid, mid) if parent == mid else parent
                     captured[mid] = datetime.fromisoformat(row["captured_at"])
                     messages[mid] = SegmentMessage(
                         id=mid,

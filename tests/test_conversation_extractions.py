@@ -210,11 +210,14 @@ async def test_stored_rewind_uses_active_ancestry_and_the_retained_message_clock
     now = datetime.now(UTC)
     old = now - timedelta(days=3)
     thread = str(uuid4())
+    root = message("root", None, old)
+    del root["message"]["parentId"]
     await backup(
         memory_client,
         thread,
         [
-            message("root", None, old),
+            message("former root", None, old),
+            root,
             message("abandoned", "root", old),
             dict(record_type="rewind", tail_message_id="root"),
             message("kept", "root", old),
