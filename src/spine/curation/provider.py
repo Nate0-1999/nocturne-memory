@@ -97,13 +97,16 @@ class OpenRouterBackgroundProvider:
         if cached is None:
             selected = self._static_model
             if self._policy is not None:
+                # The selector uses provider:model syntax. Local servers also accept bare IDs.
+                static = selected if ":" in selected else f"{self._provider}:{selected}"
                 resolver = ModelPolicyResolver(
                     policy=await self._policy.read(principal_id),
-                    static_model=self._static_model,
+                    static_model=static,
                     static_context_tokens=1_000_000,
                     catalog=self._catalog,
                 )
-                selected = (await resolver.resolve(run_uid)).model
+                resolved = (await resolver.resolve(run_uid)).model
+                selected = self._static_model if resolved == static else resolved
             cached = _openrouter_model(selected) if self._provider == "openrouter" else selected
             self._run_models[key] = cached
         return cached
@@ -175,8 +178,9 @@ class OpenRouterBackgroundProvider:
             cost = None if raw_cost is None else Decimal(str(raw_cost))
         except InvalidOperation:
             cost = None
+        event_uid = mint_ulid()
         event = SpendEventInput(
-            event_uid=mint_ulid(),
+            event_uid=event_uid,
             ts=datetime.now(UTC),
             product_type="llm.request",
             quantity_type="request",
@@ -193,7 +197,7 @@ class OpenRouterBackgroundProvider:
             model=str(data.get("model") or model),
             provider=self._provider,
             ref=response.headers.get("x-request-id")
-            or (f"curator:{run_uid}:{finding.ordinal}" if finding else f"extractor:{run_uid}"),
+            or (f"curator:{run_uid}:{finding.ordinal}" if finding else f"extractor:{event_uid}"),
             meta={
                 **({"finding_kind": finding.kind} if finding else {}),
                 "prompt_tokens": _json_int(usage.get("prompt_tokens")),

@@ -1,3 +1,4 @@
+import pytest
 from conftest import TOKEN
 from httpx import ASGITransport, AsyncClient
 
@@ -25,13 +26,11 @@ async def test_concurrent_close_and_idle_resume_one_prepared_review(
 ):
     """A-096 and ADR-022 preserve each decision if delivery stops after writing a card."""
     import asyncio
-    import json
 
     import pytest
     from conftest import basis_vector
 
     extractor = memory_app.state.extractor
-    calls = []
     body = "The notebook is copper."
     fact = {
         "label": "Notebook",
@@ -42,36 +41,13 @@ async def test_concurrent_close_and_idle_resume_one_prepared_review(
     }
     embedding_provider.set(body, basis_vector(0))
 
-    class Provider:
-        async def resolve_model(self, principal_id, run_uid):
-            return "recorded"
-
-        async def complete(self, messages, **context):
-            calls.append(context["model"])
-            if len(calls) == 1:
-                return json.dumps(
-                    {
-                        "working_summary": "Copper notebook",
-                        "open_loops": ["Bind the pages"],
-                        "candidates": [dict(fact, label="x" * 75)],
-                    }
-                )
-            if len(calls) == 2:
-                return json.dumps(
-                    {
-                        "working_summary": "Copper notebook",
-                        "open_loops": ["Bind the pages"],
-                        "candidates": [dict(fact, body="It is copper.")],
-                    }
-                )
-            if len(calls) == 3:
-                return json.dumps({"candidates": [dict(fact, source_message_ids=[])]})
-            return json.dumps({"verdict": "new", "target_ids": []})
-
-        def finish(self, *args):
-            pass
-
-    extractor.provider = Provider()
+    summary = dict(working_summary="Copper notebook", open_loops=["Bind the pages"])
+    extractor.provider = ScriptedExtractor(
+        dict(summary, candidates=[dict(fact, label="x" * 75)]),
+        dict(summary, candidates=[dict(fact, body="It is copper.")]),
+        dict(candidates=[dict(fact, source_message_ids=[])]),
+        dict(verdict="new", target_ids=[]),
+    )
     path = "/v1/conversation-extractions"
     request = {
         "principal_id": "local",
@@ -96,7 +72,7 @@ async def test_concurrent_close_and_idle_resume_one_prepared_review(
     )
     assert a.status_code == b.status_code == 200, (a.text, b.text)
     assert sorted([a.json()["already_extracted"], b.json()["already_extracted"]]) == [False, True]
-    assert len(calls) == 4
+    assert len(extractor.provider.calls) == 4
     [card] = a.json()["cards"]
     assert b.json()["cards"][0]["item_uid"] == card["item_uid"]
     assert card["candidate"]["body"] == body
@@ -109,8 +85,6 @@ async def test_idle_extracts_the_stored_message_tail_once_even_after_new_journal
     memory_client, memory_app
 ):
     """A-033 and A-057 let Memory learn from an abandoned, backed-up conversation."""
-    import hashlib
-    import json
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4
 
@@ -131,37 +105,11 @@ async def test_idle_extracts_the_stored_message_tail_once_even_after_new_journal
             current_location="/work",
         ),
     ]
-    entries = []
-    for sequence, message in enumerate(messages, 1):
-        line = json.dumps(dict(thread_id=thread, **message))
-        entries.append(
-            dict(
-                sequence=sequence,
-                thread_id=thread,
-                journal_line=line,
-                sha256=hashlib.sha256(line.encode()).hexdigest(),
-            )
-        )
-    saved = await memory_client.post(
-        "/v1/transcripts", json={"principal_id": "local", "records": entries}
-    )
-    assert saved.status_code == 200
-
-    class Provider:
-        calls = []
-
-        async def resolve_model(self, *args):
-            return "recorded"
-
-        async def complete(self, messages, **kwargs):
-            self.calls.append(messages)
-            return json.dumps(dict(working_summary="Copper", open_loops=[], candidates=[]))
-
-        def finish(self, *args):
-            pass
-
+    await backup(memory_client, thread, messages)
     extractor = memory_app.state.extractor
-    extractor.provider = Provider()
+    extractor.provider = ScriptedExtractor(
+        dict(working_summary="Copper", open_loops=[], candidates=[])
+    )
     await sweep(extractor)
     await sweep(extractor)
     closed = await memory_client.post(
@@ -194,3 +142,439 @@ async def test_repaired_facts_keep_sources_and_fit_even_after_three_failed_short
     [saved] = await checked_facts([fact], 128, repeat)
     assert len(attempts) == 3 and "too long" in attempts[0]
     assert saved.source_message_ids == ["m4"] and cl100k_token_count(saved.body) <= 128
+
+
+class ScriptedExtractor:
+    def __init__(self, *responses):
+        self.responses = iter(responses)
+        self.calls = []
+
+    async def resolve_model(self, *args):
+        return "fixture"
+
+    async def complete(self, messages, **kwargs):
+        import json
+
+        self.calls.append(messages)
+        response = next(self.responses)
+        if isinstance(response, Exception):
+            raise response
+        return json.dumps(response)
+
+    def finish(self, *args):
+        pass
+
+
+def message(mid, parent, captured, **row):
+    return dict(
+        record_type="message",
+        captured_at=captured.isoformat(),
+        tail_message_id=mid,
+        message=dict(message_id=mid, parentId=parent, role="user", content=mid),
+        **row,
+    )
+
+
+async def backup(client, thread, rows):
+    import hashlib
+    import json
+
+    records = []
+    for seq, row in enumerate(rows, 1):
+        row.setdefault("captured_at", "2026-01-01T00:00:00+00:00")
+        line = json.dumps(dict(thread_id=thread, **row))
+        records.append(
+            dict(
+                thread_id=thread,
+                sequence=seq,
+                journal_line=line,
+                sha256=hashlib.sha256(line.encode()).hexdigest(),
+            )
+        )
+    response = await client.post(
+        "/v1/transcripts", json=dict(principal_id="local", records=records)
+    )
+    assert response.is_success, response.text
+
+
+async def test_stored_rewind_uses_active_ancestry_and_the_retained_message_clock(
+    memory_app, memory_client, monkeypatch
+):
+    """A-033 and A-057 exclude withdrawn messages from extraction and the idle clock."""
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from spine.extraction.contracts import ConversationExtraction
+    from spine.extraction.idle import sweep
+
+    now = datetime.now(UTC)
+    old = now - timedelta(days=3)
+    thread = str(uuid4())
+    await backup(
+        memory_client,
+        thread,
+        [
+            message("root", None, old),
+            message("abandoned", "root", old),
+            dict(record_type="rewind", tail_message_id="root"),
+            message("kept", "root", old),
+            message("withdrawn", "kept", now),
+            dict(record_type="unstarted_run", tail_message_id="kept"),
+        ],
+    )
+    extractor = memory_app.state.extractor
+    request = ConversationExtraction(
+        principal_id="local", host="harness", thread=thread, reason="close"
+    )
+    stored, latest, _ = await extractor.stored(request)
+    assert [m.id for m in stored.messages] == ["root", "kept"]
+    assert latest == old and stored.tail == "kept"
+    extractor.provider = ScriptedExtractor(
+        dict(working_summary="kept", open_loops=[], candidates=[])
+    )
+    await sweep(extractor)
+    assert len(extractor.provider.calls) == 1
+    from unittest.mock import AsyncMock
+
+    repeat = AsyncMock()
+    monkeypatch.setattr(extractor, "run", repeat)
+    await sweep(extractor)
+    repeat.assert_not_awaited()
+
+
+async def test_stored_null_message_tail_and_context_only_location(memory_app, memory_client):
+    """A-033 keeps the last message and its project folder across context updates."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from spine.extraction.contracts import ConversationExtraction
+
+    thread = str(uuid4())
+    await backup(
+        memory_client,
+        thread,
+        [
+            dict(record_type="thread_location", current_location="/notes"),
+            dict(record_type="thread_context", project_key="book"),
+            dict(record_type="thread_context", project_key="book", current_location=None),
+            dict(message("root", None, datetime.now(UTC)), tail_message_id=None),
+        ],
+    )
+    stored, _, _ = await memory_app.state.extractor.stored(
+        ConversationExtraction(principal_id="local", host="harness", thread=thread, reason="close")
+    )
+    assert (stored.tail, stored.location, stored.project_key) == ("root", "/notes", "book")
+
+
+async def test_idle_adopts_a_legacy_extracted_tail_once(memory_app, memory_client, monkeypatch):
+    """A-057 keeps an archived pre-migration tail out of subsequent idle sweeps."""
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from spine.extraction.idle import sweep
+
+    thread = str(uuid4())
+    await backup(
+        memory_client,
+        thread,
+        [
+            message("root", None, datetime.now(UTC) - timedelta(days=2)),
+            dict(record_type="extraction", tail_message_id="root"),
+        ],
+    )
+    extractor = memory_app.state.extractor
+    extractor.provider = ScriptedExtractor()
+    await sweep(extractor)
+    call = AsyncMock(wraps=extractor.run)
+    monkeypatch.setattr(extractor, "run", call)
+    await sweep(extractor)
+    call.assert_not_awaited()
+    assert not extractor.provider.calls
+
+
+def draft(body, ids):
+    return dict(
+        working_summary="Book",
+        open_loops=[],
+        candidates=[
+            dict(
+                label="Notebook",
+                kind="fact",
+                body=body,
+                keywords=["book", "paper"],
+                source_message_ids=ids,
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+async def test_invalid_verdict_becomes_a_new_card(
+    memory_app, memory_client, embedding_provider, unavailable
+):
+    """ADR-022 keeps the proposed fact when both verdict replies contain unusable IDs."""
+    from conftest import basis_vector
+
+    body = "The notebook uses copper covers."
+    embedding_provider.set(body, basis_vector(0))
+    invalid = dict(verdict="merge", target_ids=["not-an-id"])
+    from spine.curation.provider import MemoryModelError
+
+    replies = [MemoryModelError("Verdict unavailable")] if unavailable else [invalid, invalid]
+    memory_app.state.extractor.provider = ScriptedExtractor(draft(body, ["a"]), *replies)
+    result = await memory_client.post(
+        "/v1/conversation-extractions",
+        json=dict(
+            principal_id="local",
+            host="editor",
+            thread="book",
+            reason="close",
+            messages=[dict(id="a", role="assistant", text=body)],
+        ),
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["facts"][0]["verdict"] == "new" and len(result.json()["cards"]) == 1
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+async def test_compaction_retries_return_the_run_cards_and_preserve_each_folder(
+    memory_app, memory_client, embedding_provider, mixed
+):
+    """A-079 and ADR-022 keep provenance and the same review receipts across retries."""
+    from conftest import basis_vector
+
+    path = "/v1/conversation-extractions"
+    runs = []
+    for i, (folders, expected) in enumerate(
+        [
+            (["/one"], "/one"),
+            ([], "/thread"),
+            (
+                ["/one", "relative"] if mixed else ["/two/a", "/two/b"],
+                "/thread" if mixed else "/two",
+            ),
+        ]
+    ):
+        body = f"The notebook has {i + 1} paper inserts."
+        embedding_provider.set(body, basis_vector(i))
+        messages = [dict(id="a", role="user", text=body)]
+        if folders:
+            messages = [
+                dict(id=str(j), role="user", text=body, location=folder)
+                for j, folder in enumerate(folders)
+            ]
+        memory_app.state.extractor.provider = ScriptedExtractor(
+            draft(body, [m["id"] for m in messages]), dict(verdict="new", target_ids=[])
+        )
+        request = dict(
+            host="editor",
+            thread="common",
+            reason="compaction",
+            tail=str(i),
+            principal_id="local",
+            location="/thread",
+            messages=messages,
+        )
+        result = await memory_client.post(path, json=request)
+        assert result.status_code == 200, result.text
+        [card] = result.json()["cards"]
+        assert card["candidate"]["origin_location"] == expected
+        runs.append((request, card))
+    cached = await memory_client.post(path, json=runs[0][0])
+    assert cached.json()["cards"] == [runs[0][1]]
+
+
+async def test_extractor_policy_routes(memory_client):
+    """A-021 and A-057 give the owner a selectable extraction policy and idle deadline."""
+    base = "/v1/conversation-extractions"
+    policy = base + "/model-policy"
+    assert (await memory_client.get(policy, params={"principal_id": "local"})).json() == {
+        "policy": "elbow"
+    }
+    assert (await memory_client.get(policy, params={"principal_id": "other"})).status_code == 403
+    for principal, value, status in [
+        ("other", "max", 403),
+        ("local", "bad", 422),
+        ("local", "pinned:openrouter:sample/model", 200),
+        ("local", "elbow", 200),
+    ]:
+        result = await memory_client.put(policy, json=dict(principal_id=principal, policy=value))
+        assert result.status_code == status
+
+
+async def test_idle_cutoff_and_disabled_route(memory_app, memory_client):
+    """A-057 gives backup-off hosts the same idle deadline as the stored thread worker."""
+    from datetime import UTC, datetime, timedelta
+
+    base = "/v1/conversation-extractions"
+    cutoff = datetime.fromisoformat(
+        (await memory_client.get(base + "/idle-cutoff")).json()["cutoff"]
+    )
+    assert abs((datetime.now(UTC) - cutoff) - timedelta(hours=24)) < timedelta(seconds=5)
+    memory_app.state.extractor.settings.extraction_idle_hours = None
+    assert (await memory_client.get(base + "/idle-cutoff")).json() == {"cutoff": None}
+
+
+async def test_known_and_refused_merge_verdicts_use_the_existing_review_queue(
+    memory_client, memory_app, embedding_provider
+):
+    """ADR-022 and A-032 count known facts and offer a new card when a merge target goes stale."""
+    from conftest import basis_vector
+
+    base = "The archive uses paper folders."
+    fresh = "The archive stores copper notebooks."
+    for i, body in enumerate([base, fresh]):
+        embedding_provider.set(body, basis_vector(i))
+    response = await memory_client.post(
+        "/v1/memories",
+        json=dict(
+            principal_id="local",
+            label="Archive",
+            body=base,
+            kind="fact",
+            editor="user",
+            machine_id="fixture",
+        ),
+    )
+    assert response.is_success, response.text
+    uid = response.json()["created"]["memory_id"]
+    for verdict, body in [("already_known", base), ("merge", fresh)]:
+        memory_app.state.extractor.provider = ScriptedExtractor(
+            draft(body, ["m"]), dict(verdict=verdict, target_ids=[uid])
+        )
+        response = await memory_client.post(
+            "/v1/conversation-extractions",
+            json=dict(
+                principal_id="local",
+                host="editor",
+                thread=verdict,
+                reason="close",
+                messages=[dict(id="m", role="user", text=body)],
+            ),
+        )
+        assert response.is_success, response.text
+        result = response.json()
+        if verdict == "already_known":
+            assert result["duplicate_count"] == 1 and result["cards"] == []
+            assert result["facts"][0]["outcome"]["memory_id"] == uid
+        else:
+            assert result["facts"][0]["verdict"] == "merge"
+            assert result["cards"][0]["verdict"] == "new"
+
+
+async def test_extractor_spend_has_one_reference_per_provider_call(
+    monkeypatch, memory_session_factory
+):
+    """A-021 and A-086 attribute each extractor call and fall back when its catalog is offline."""
+    from datetime import UTC, datetime
+    from decimal import Decimal
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from spine.curation.policy import ExtractorPolicy
+    from spine.curation.provider import OpenRouterBackgroundProvider
+    from spine.ids import mint_ulid
+    from spine.model_policy import BenchmarkModel, ModelCatalog, ModelCatalogUnavailable, ModelRoute
+
+    spend = AsyncMock()
+    policy = ExtractorPolicy(memory_session_factory, "openrouter:vendor/fallback")
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+        )
+    ) as client:
+        provider = OpenRouterBackgroundProvider(
+            api_key="fixture",
+            model="openrouter:vendor/fallback",
+            policy=policy,
+            spend_service=spend,
+            client=client,
+        )
+        try:
+            run = mint_ulid()
+            for _ in range(2):
+                await provider.complete(
+                    [], model="fixture", run_uid=run, principal_id="local", machine_id="fixture"
+                )
+            events = [call.args[0][0] for call in spend.append.await_args_list]
+            assert len({event.ref for event in events}) == 2
+            slug = "vendor/selected"
+            catalog = ModelCatalog(
+                rows=(BenchmarkModel(slug, Decimal(20), Decimal(1), Decimal(1)),),
+                model_routes={slug: ModelRoute(slug, 5000)},
+                fetched_at=datetime.now(UTC),
+            )
+            monkeypatch.setattr(provider._catalog, "load", AsyncMock(return_value=catalog))
+            assert await provider.resolve_model("local", mint_ulid()) == slug
+            monkeypatch.setattr(
+                provider._catalog, "load", AsyncMock(side_effect=ModelCatalogUnavailable("offline"))
+            )
+            assert await provider.resolve_model("local", mint_ulid()) == "vendor/fallback"
+        finally:
+            await provider.aclose()
+
+
+async def test_elbow_without_a_catalog_uses_the_configured_local_model(
+    memory_session_factory, monkeypatch
+):
+    """A-021 lets the configured local model serve extraction when it has no benchmark table."""
+    from unittest.mock import AsyncMock
+
+    from spine.curation.policy import ExtractorPolicy
+    from spine.curation.provider import OpenRouterBackgroundProvider
+    from spine.model_policy import ModelCatalogUnavailable
+
+    base = "http://fixture/v1"
+    provider = OpenRouterBackgroundProvider(
+        api_key="fixture",
+        base_url=base,
+        model="local-model",
+        spend_service=AsyncMock(),
+        policy=ExtractorPolicy(memory_session_factory, "local-model", base_url=base),
+    )
+    try:
+        monkeypatch.setattr(
+            provider._catalog, "load", AsyncMock(side_effect=ModelCatalogUnavailable("offline"))
+        )
+        assert await provider.resolve_model("local", "test") == "local-model"
+    finally:
+        await provider.aclose()
+
+
+async def test_one_close_groups_each_card_by_its_own_source_folder(
+    memory_app, memory_client, embedding_provider
+):
+    """A-033 and ADR-022 retain the source folder for each card in one review batch."""
+    from conftest import basis_vector
+
+    locations = ["/project/alpha", "/project/beta", None]
+    messages = []
+    facts = []
+    for index, location in enumerate(locations):
+        body = f"The project keeps notebook number {index}."
+        embedding_provider.set(body, basis_vector(index))
+        mid = f"u{index}"
+        messages.append(dict(id=mid, role="user", text=body, location=location))
+        facts.extend(draft(body, [mid])["candidates"])
+    memory_app.state.extractor.provider = ScriptedExtractor(
+        dict(working_summary="Notebooks", open_loops=[], candidates=facts),
+        *[dict(verdict="new", target_ids=[]) for _ in facts],
+    )
+    result = await memory_client.post(
+        "/v1/conversation-extractions",
+        json=dict(
+            principal_id="local",
+            host="editor",
+            thread="folders",
+            reason="close",
+            location="/project",
+            messages=messages,
+        ),
+    )
+    assert result.is_success, result.text
+    assert {
+        card["candidate"]["body"]: card["candidate"]["origin_location"]
+        for card in result.json()["cards"]
+    } == {m["text"]: m["location"] or "/project" for m in messages}

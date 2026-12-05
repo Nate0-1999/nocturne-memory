@@ -9,6 +9,7 @@ from spine.model_policy import parse_model_policy
 
 class CuratorPolicy:
     table = "curator_model_policy"
+    default_strategy = None
 
     def __init__(
         self,
@@ -22,7 +23,7 @@ class CuratorPolicy:
             "openrouter:"
         ):
             default_model = "openrouter:" + default_model.replace(":", "/", 1)
-        self.default = f"pinned:{default_model}"
+        self.default = self.default_strategy or f"pinned:{default_model}"
 
     async def read(self, principal_id: str) -> str:
         async with self._sessions() as session:
@@ -50,3 +51,4 @@ class CuratorPolicy:
 
 class ExtractorPolicy(CuratorPolicy):
     table = "extractor_model_policy"
+    default_strategy = "elbow"

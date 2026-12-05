@@ -59,13 +59,19 @@ class ConversationExtractor:
                 )
             ).all()
         messages = {}
-        tail = extracted = latest = project = location = None
+        parents = {}
+        captured = {}
+        tail = extracted = project = location = None
         for line in lines:
             row = json.loads(line)
             kind = row.get("record_type")
             if kind == "message":
                 message = row.get("message", {})
                 if mid := message.get("message_id"):
+                    parent = message.get("parentId", parents.get(mid, tail))
+                    if parent != mid:
+                        parents[mid] = parent
+                    captured[mid] = datetime.fromisoformat(row["captured_at"])
                     messages[mid] = SegmentMessage(
                         id=mid,
                         role=message["role"],
@@ -74,27 +80,35 @@ class ConversationExtractor:
                         image=message.get("image"),
                         events=message.get("events"),
                     )
-                    tail = row.get("tail_message_id", mid)
-                    latest = datetime.fromisoformat(row["captured_at"])
+                    tail = row.get("tail_message_id") or mid
             elif kind == "extraction":
                 extracted = row.get("tail_message_id")
             elif kind in {"rewind", "unstarted_run"}:
                 tail = row.get("tail_message_id")
             elif kind in {"thread_context", "thread_location"}:
-                location = row.get("current_location")
+                location = row.get("current_location") or location
                 project = row.get("project_key", project)
         if body.tail is not None and body.tail != tail:
             raise ValueError("The stored conversation tail has changed.")
+        branch = []
+        cursor = tail
+        visited = set()
+        while cursor is not None:
+            if cursor in visited or cursor not in messages:
+                raise ValueError("The stored conversation has an invalid message chain.")
+            visited.add(cursor)
+            branch.append(messages[cursor])
+            cursor = parents.get(cursor)
         return (
             body.model_copy(
                 update=dict(
-                    messages=list(messages.values()),
+                    messages=branch[::-1],
                     tail=tail,
                     project_key=project,
                     location=location,
                 )
             ),
-            latest,
+            captured.get(tail),
             extracted,
         )
 
@@ -112,9 +126,7 @@ class ConversationExtractor:
         body = body.model_copy(update={"tail": tail})
         if not body.messages:
             return self.empty(body)
-        if extracted == tail and body.reason != "compaction":
-            return await self.reopened(body, self.empty(body))
-        if self.provider is None:
+        if self.provider is None and (extracted != tail or body.reason == "compaction"):
             raise MemoryModelError("Memory extraction needs SPINE_OPENAI_API_KEY.")
         key = dict(
             principal_id=body.principal_id,
@@ -153,6 +165,10 @@ class ConversationExtractor:
             await asyncio.sleep(0.25)
         heartbeat = asyncio.create_task(self.renew(key))
         try:
+            if extracted == tail and body.reason != "compaction":
+                result = await self.reopened(body, self.empty(body))
+                await self.save(key, "result", result.model_dump(mode="json"))
+                return result
             prepared = claim.prepared
             if prepared is None:
                 prepared = await self.prepare(body)
@@ -205,6 +221,8 @@ class ConversationExtractor:
         return ConversationResult(thread=body.thread, tail=body.tail, cards=[], duplicate_count=0)
 
     async def reopened(self, body, result):
+        if body.reason == "compaction":
+            return result.model_copy(update={"already_extracted": True})
         cards = (await self.queue.list_pending(body.principal_id, body.thread_id, "thread")).cards
         return result.model_copy(update={"already_extracted": True, "cards": cards})
 
@@ -294,12 +312,13 @@ class ConversationExtractor:
                 nearby = [
                     dict(memory_id=str(n.memory_id), label=n.label, body=n.body) for n in neighbors
                 ]
-                proposed = checked_verdict(
-                    await complete(
+                try:
+                    verdict = await complete(
                         VERDICT_INSTRUCTION, verdict_prompt(item, nearby), ExtractionVerdictDraft
-                    ),
-                    nearby,
-                )
+                    )
+                    proposed = checked_verdict(verdict, nearby)
+                except (RepairFailed, MemoryModelError):
+                    proposed = ExtractionVerdictDraft(verdict="new", target_ids=[])
                 uid = uuid4()
                 fact = dict(
                     label=item.label,
@@ -322,7 +341,10 @@ class ConversationExtractor:
                 folders = sorted(
                     {locations[mid] for mid in item.source_message_ids if locations.get(mid)}
                 )
-                location = os.path.commonpath(folders) if folders else body.location
+                try:
+                    location = os.path.commonpath(folders) if folders else body.location
+                except ValueError:
+                    location = body.location
                 candidate = ExtractionCandidate(
                     label=item.label.strip(),
                     body=item.body.strip(),
