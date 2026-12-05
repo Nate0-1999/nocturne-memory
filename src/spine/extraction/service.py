@@ -62,9 +62,19 @@ class ConversationExtractor:
         parents = {}
         captured = {}
         tail = extracted = project = location = None
+        after = last_cut = None
+        requested_tail = body.tail if body.host != "harness" and body.reason != "idle" else None
         for line in lines:
             row = json.loads(line)
             kind = row.get("record_type")
+            if kind == "host_extraction_boundary" and body.host != "harness":
+                last_cut = row["tail_message_id"]
+                if last_cut == tail and row["reason"] == body.reason:
+                    after = row["after"]
+                continue
+            if requested_tail and requested_tail == tail:
+                # The cut markers for this message precede any later messages.
+                break
             if kind == "message":
                 message = row.get("message", {})
                 if mid := message.get("message_id"):
@@ -81,9 +91,7 @@ class ConversationExtractor:
                         events=message.get("events"),
                     )
                     tail = row.get("tail_message_id") or mid
-                    if body.host != "harness" and body.reason != "idle" and body.tail == tail:
-                        # Detached hooks can deliver a cut after a later turn was backed up.
-                        break
+                    after = last_cut
             elif kind == "extraction":
                 extracted = row.get("tail_message_id")
             elif kind in {"rewind", "unstarted_run"}:
@@ -96,7 +104,7 @@ class ConversationExtractor:
         branch = []
         cursor = tail
         visited = set()
-        while cursor is not None:
+        while cursor is not None and cursor != after:
             if cursor in visited or cursor not in messages:
                 raise ValueError("The stored conversation has an invalid message chain.")
             visited.add(cursor)

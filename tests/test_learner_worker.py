@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+from itertools import pairwise
 from pathlib import Path
 from uuid import UUID
 
@@ -54,3 +55,26 @@ def test_training_calls_have_only_the_worker_and_manual_router_entrypoints() -> 
                     callers.add(path.relative_to(root).as_posix())
     # Creation is now inside the scorer fit rather than a second service-level retrain.
     assert callers == {"learner/worker.py", "learner/router.py"}
+
+
+async def test_failed_pending_jobs_back_off_and_keep_the_trigger():
+    """A-051 leaves the event loop responsive while durable work is unavailable."""
+    service = _RecordingService()
+    attempts = []
+    loop = asyncio.get_running_loop()
+
+    async def transient():
+        attempts.append(loop.time())
+        if len(attempts) < 3:
+            raise ConnectionError("database offline")
+
+    service.run_pending_jobs = transient
+    worker = LearnerWorker(service)
+    trigger = OptimizationTrigger(event_uid="retry-cut", thread_id=UUID(int=6))
+    worker.notify(trigger)
+    worker.start()
+    try:
+        assert await asyncio.wait_for(service.calls.get(), timeout=4) == trigger
+        assert min(b - a for a, b in pairwise(attempts)) >= 0.09
+    finally:
+        await worker.stop()

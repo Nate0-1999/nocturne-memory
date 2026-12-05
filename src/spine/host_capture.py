@@ -2,6 +2,7 @@
 
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import sqlite3
@@ -14,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from spine.host_hook import Hook
-from spine.host_transcript import read_messages, turn_answer
+from spine.host_transcript import read_rows, row_messages, turn_answer
 from spine.ids import mint_ulid
 
 
@@ -55,7 +56,7 @@ def enqueue(hook, event, turn):
         if path and Path(path).is_absolute():
             try:
                 stream = open(path, "rb")
-            except FileNotFoundError:
+            except OSError:
                 pass
         source, end = "", 0
         if stream:
@@ -68,7 +69,10 @@ def enqueue(hook, event, turn):
         key = json.dumps(
             [name, turn, source, end, answer, event.get("trigger"), event.get("reason")]
         )
-        identity = hashlib.sha256(key.encode()).hexdigest()
+        notice = mint_ulid()
+        identity = (
+            notice if not source and name != "Stop" else hashlib.sha256(key.encode()).hexdigest()
+        )
         payload = dict(
             name=name,
             path=path,
@@ -77,14 +81,14 @@ def enqueue(hook, event, turn):
             cwd=str(Path(event["cwd"]).resolve()),
             answer=answer,
             sources=hook.get("receipt/" + turn, {}) if turn else {},
-            prompt=hook.get("prompt/" + turn) if turn and name == "Stop" and not stream else None,
+            prompt=hook.get("prompt/" + turn) if turn and name == "Stop" else None,
             turn=turn,
             timestamp=datetime.now(UTC).isoformat(),
         )
         with hook.db:
             row = hook.db.execute(
                 "INSERT OR IGNORE INTO captures(identity,payload,notice) VALUES(?,?,?)",
-                (identity, json.dumps(payload), mint_ulid()),
+                (identity, json.dumps(payload), notice),
             )
             if row.rowcount:
                 hook.pending.parent.mkdir(mode=0o700, exist_ok=True)
@@ -104,8 +108,6 @@ def enqueue(hook, event, turn):
 
 def stage(hook, job, event, fd):
     """Freeze new lines and the event's tail in one local transaction before networking."""
-    source = event["source"]
-    cursor = hook.get("offset/" + source, 0)
     db = hook.db
     cwd = Path(event["cwd"])
     project = hook.project(cwd)
@@ -154,42 +156,79 @@ def stage(hook, job, event, fd):
                     session_id=hook.session,
                 ),
             )
-        find_answer = (
-            event["name"] == "Stop" and event["sources"] and not event["answer"] and event["turn"]
-        )
-        if event["end"] > cursor or (find_answer and event["end"]):
-            with (
-                os.fdopen(os.dup(fd), "rb") if fd is not None else open(event["path"], "rb")
-            ) as stream:
-                info = os.fstat(stream.fileno())
-                if f"{info.st_dev}-{info.st_ino}" != source or info.st_size < event["end"]:
-                    raise OSError("transcript changed before capture")
-                if find_answer:
-                    event["answer"] = turn_answer(hook.host, stream, event["end"], event["turn"])
-                stream.seek(cursor)
-                for mid, stamp, role, content, location in read_messages(
-                    hook.host, stream, event["end"], source
-                ):
-                    message(mid, stamp, role, content, location)
-                hook.put("offset/" + source, stream.tell())
-        elif not source and event["name"] == "Stop" and event["turn"]:
-            if event["prompt"]:
-                stamp, content = event["prompt"]
-                message(event["turn"] + ":user", stamp, "user", content, cwd.as_posix())
-            if event["answer"]:
-                message(
-                    event["turn"] + ":assistant",
-                    event["timestamp"],
-                    "assistant",
-                    event["answer"],
-                    cwd.as_posix(),
-                )
+        for part in conversation(hook, event, fd):
+            message(*part)
         hook.put("tail", tail)
-        boundary = db.execute("SELECT MAX(seq) FROM journal").fetchone()[0]
+        boundary = db.execute("SELECT seq FROM journal WHERE mid=?", (tail or "",)).fetchone()[0]
+        if tail and event["name"] in {"PreCompact", "SessionEnd"}:
+            reason = "compaction" if event["name"] == "PreCompact" else "close"
+            record(
+                f"cut/{reason}/{tail}",
+                event["timestamp"],
+                dict(
+                    record_type="host_extraction_boundary",
+                    tail_message_id=tail,
+                    reason=reason,
+                    after=hook.get("cut"),
+                ),
+            )
+            hook.put("cut", tail)
         db.execute(
             "UPDATE captures SET boundary=?,payload=? WHERE id=?",
             (boundary, json.dumps(event), job),
         )
+
+
+def conversation(hook, event, fd):
+    """Prefer native journal records and fill missing Stop text from the event."""
+    source, end, turn = event["source"], event["end"], event["turn"]
+    cursor = hook.get("offset/" + source, 0)
+    stop = event["name"] == "Stop" and turn
+    event_answer = event["answer"]
+    find_answer = stop and any(event["sources"].values()) and not event_answer
+
+    def fallback(role, entry):
+        if not (stop and entry and entry[1]):
+            return
+        stamp, content = entry
+        key = f"text/{turn}/{role}"
+        digest = hashlib.sha256(content.encode()).hexdigest()
+        if hook.get(key) not in (["file", digest], ["event", digest]):
+            hook.put(key, ["event", digest])
+            yield f"{turn}:{role}", stamp, role, content, event["cwd"]
+
+    if end > cursor or (find_answer and end):
+        with os.fdopen(os.dup(fd), "rb") if fd is not None else open(event["path"], "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if f"{info.st_dev}-{info.st_ino}" != source or info.st_size < end:
+                raise OSError("transcript changed before capture")
+            if find_answer:
+                event["answer"] = turn_answer(hook.host, stream, end, turn)
+            stream.seek(cursor)
+            active = hook.get("rollout-turn/" + source)
+            for offset, row in read_rows(stream, end):
+                if row.get("type") == "turn_context" and isinstance(row.get("payload"), dict):
+                    active = row["payload"].get("turn_id")
+                row_turn = row.get("promptId") or active or turn
+                parts = list(row_messages(hook.host, row, f"{source}-{offset}"))
+                supplied = set()
+                # Compare the host event to the whole text of a multipart message.
+                for role in {part[2] for part in parts}:
+                    if not row_turn or role == "tool":
+                        continue
+                    content = "\n".join(part[3] for part in parts if part[2] == role)
+                    key = f"text/{row_turn}/{role}"
+                    digest = hashlib.sha256(content.encode()).hexdigest()
+                    if hook.get(key) == ["event", digest]:
+                        supplied.add(role)
+                    hook.put(key, ["file", digest])
+                if parts and row_turn == turn and parts[0][2] != "user":
+                    yield from fallback("user", event["prompt"])
+                yield from (part for part in parts if part[2] not in supplied)
+            hook.put("rollout-turn/" + source, active)
+            hook.put("offset/" + source, stream.tell())
+    yield from fallback("user", event["prompt"])
+    yield from fallback("assistant", [event["timestamp"], event_answer])
 
 
 def upload(hook):
@@ -221,6 +260,8 @@ def deliver(hook, row):
     name = event["name"]
     if not answered and name == "Stop" and event["answer"]:
         for batch, members in event["sources"].items():
+            if not members:
+                continue
             hook.request(
                 "/v1/inject/answer",
                 dict(injection_id=batch, memory_ids=members, assistant_text=event["answer"]),
@@ -262,9 +303,23 @@ def drain(hook, identity, fd):
             "CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY,mid TEXT UNIQUE,line TEXT)"
         )
         for job, key, raw in hook.db.execute(
-            "SELECT id,identity,payload FROM captures WHERE boundary IS NULL ORDER BY id"
+            "SELECT id,identity,payload FROM captures "
+            "WHERE boundary IS NULL AND payload IS NOT NULL ORDER BY id"
         ).fetchall():
-            stage(hook, job, json.loads(raw), fd if key == identity and fd >= 0 else None)
+            event = json.loads(raw)
+            try:
+                stage(hook, job, event, fd if key == identity and fd >= 0 else None)
+            except OSError as exc:
+                # The original byte range may be gone. Keep the event and its
+                # own known text at this position, without advancing the file cursor.
+                with hook.db:
+                    hook.put(f"capture-error/{job}", str(exc))
+                try:
+                    stage(hook, job, dict(event, source="", end=0), None)
+                except OSError as fallback_error:
+                    with hook.db:
+                        hook.put(f"capture-error/{job}", f"{exc}; fallback: {fallback_error}")
+                        hook.db.execute("UPDATE captures SET payload=NULL WHERE id=?", (job,))
     with (hook.directory / "send.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         upload(hook)
@@ -273,7 +328,7 @@ def drain(hook, identity, fd):
             WHERE payload IS NOT NULL AND boundary IS NOT NULL ORDER BY id
         """).fetchall()
         for row in pending:
-            with suppress(OSError, ValueError):
+            with suppress(OSError, ValueError, http.client.HTTPException):
                 deliver(hook, row)
         with hook.db:
             hook.db.execute("BEGIN IMMEDIATE")
@@ -284,11 +339,11 @@ def drain(hook, identity, fd):
 
 
 def send_pending(hook, identity="", fd=-1):
-    with suppress(OSError, ValueError, sqlite3.Error):
+    with suppress(OSError, ValueError, sqlite3.Error, http.client.HTTPException):
         drain(hook, identity, fd)
     for marker in hook.pending.parent.glob("*"):
         if marker != hook.pending:
-            with suppress(OSError, ValueError, sqlite3.Error):
+            with suppress(OSError, ValueError, sqlite3.Error, http.client.HTTPException):
                 other = Hook(*json.loads(marker.read_text()))
                 with closing(other.db):
                     drain(other, "", -1)

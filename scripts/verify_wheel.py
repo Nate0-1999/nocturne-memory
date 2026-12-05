@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shlex
 import subprocess
 import sys
 from importlib.metadata import version
@@ -37,6 +40,35 @@ def main() -> None:
 
     with TemporaryDirectory(prefix="osimos-memory-wheel-") as temporary_directory:
         root = Path(temporary_directory)
+        executable = Path(sys.executable).with_name("osimos-memory-hook")
+        env = dict(os.environ, PATH=os.defpath, HOME=str(root), OSIMOS_HOME=str(root / "state"))
+        for host in ("codex", "claude-code"):
+            config = json.loads(
+                subprocess.check_output([executable, "--print-config", host], cwd=root, env=env)
+            )
+            assert set(config["hooks"]) == {
+                "SessionStart",
+                "UserPromptSubmit",
+                "Stop",
+                "PreCompact",
+                "SessionEnd",
+            }
+            for groups in config["hooks"].values():
+                command = shlex.split(groups[0]["hooks"][0]["command"])
+                assert command == [str(executable), host]
+            startup = dict(
+                hook_event_name="SessionStart", source="startup", session_id="wheel", cwd=str(root)
+            )
+            result = subprocess.run(
+                command,
+                input=json.dumps(startup),
+                text=True,
+                env=env,
+                cwd=root,
+                capture_output=True,
+                check=True,
+            )
+            assert not result.stdout and not result.stderr
         app_source = materialize_app_source(root / "app-source")
         d2_source = materialize_billing_breaker_source(root / "d2-source")
 

@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import shlex
 import signal
 import socket
 import sqlite3
@@ -36,10 +37,15 @@ def connection_settings(root):
             raise ValueError("profile must be private")
         values = {}
         for line in path.read_text().splitlines():
+            line = line.strip()
             if line and not line.startswith("#"):
                 key, encoded = line.split("=", 1)
                 values[key] = json.loads(encoded)
-    url, token = values["SPINE_URL"].rstrip("/"), values["SPINE_TOKEN"]
+    url, token = values["SPINE_URL"], values["SPINE_TOKEN"]
+    principal = values.get("PRINCIPAL_ID", "local")
+    machine = values.get("MACHINE_ID") or socket.gethostname()
+    if not all(isinstance(v, str) and v.strip() for v in (url, token, principal, machine)):
+        raise ValueError("invalid Memory settings")
     parsed = urlsplit(url)
     if (
         not token
@@ -48,12 +54,7 @@ def connection_settings(root):
         or parsed.username
     ):
         raise ValueError("invalid Memory connection")
-    return (
-        url,
-        token,
-        values.get("PRINCIPAL_ID", "local"),
-        values.get("MACHINE_ID") or socket.gethostname(),
-    )
+    return url.rstrip("/"), token, principal, machine
 
 
 class Hook:
@@ -126,8 +127,7 @@ class Hook:
                     # A failed rescore still leaves the restored text in this turn.
                     self.put("receipt/" + turn, preceding["sources"])
                     self.put("restored", None)
-                if event.get("transcript_path") is None:
-                    self.put("prompt/" + turn, [datetime.now(UTC).isoformat(), event["prompt"]])
+                self.put("prompt/" + turn, [datetime.now(UTC).isoformat(), event["prompt"]])
             prepared = self.request(
                 "/v1/inject/prepare",
                 dict(
@@ -149,7 +149,7 @@ class Hook:
                 timeout,
             )
             members = [card["memory_id"] for card in prepared["injected"]]
-            sources = {prepared["injection_id"]: members}
+            sources = {prepared["injection_id"]: members} if members else {}
         else:
             source = event.get("source")
             if source not in {"resume", "compact"}:
@@ -175,7 +175,7 @@ class Hook:
             for card in prepared["injected"]
         ]
         digest = hashlib.sha256(json.dumps(cards).encode()).hexdigest()
-        repeated = preceding is not None and preceding["digest"] == digest
+        repeated = name == "UserPromptSubmit" and preceding and preceding["digest"] == digest
         with self.db:
             self.put("current", members)
             if name == "UserPromptSubmit":
@@ -187,10 +187,12 @@ class Hook:
                                 sources.setdefault(batch, []).extend(remaining)
                     self.put("receipt/" + turn, sources)
             else:
-                self.put("restored", {"digest": digest, "sources": sources})
                 active = self.get("active")
                 if active and event.get("source") == "compact":
                     self.put("receipt/" + active, sources)
+                    self.put("restored", None)
+                else:
+                    self.put("restored", {"digest": digest, "sources": sources})
         if block and not repeated:
             return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": block}}
 
@@ -215,7 +217,7 @@ def dispatch(host, event, timeout):
     with closing(hook.db):
         turn = turn_id(host, event)
         if name in CAPTURE_EVENTS:
-            enqueue(hook, event, turn)
+            enqueue(hook, event, turn or (hook.get("active") if name == "Stop" else None))
             return
         if next(hook.pending.parent.glob("*"), None) is not None:
             wake(hook)
@@ -227,9 +229,16 @@ def dispatch(host, event, timeout):
 def main():
     os.umask(0o077)
     try:
+        if sys.argv[1:2] == ["--print-config"] and sys.argv[2:] in (["codex"], ["claude-code"]):
+            command = shlex.join([os.path.abspath(sys.argv[0]), sys.argv[2]])
+            handler = [{"hooks": [{"type": "command", "command": command, "timeout": 5}]}]
+            names = ["SessionStart", "UserPromptSubmit", "Stop", "PreCompact", "SessionEnd"]
+            print(json.dumps({"hooks": dict.fromkeys(names, handler)}, indent=2))
+            return
         timeout = float(os.environ.get("OSIMOS_HOOK_TIMEOUT_SECONDS", "3"))
         if not math.isfinite(timeout) or timeout <= 0:
             return
+        timeout = min(timeout, 4)
 
         def expired(*_):
             raise TimeoutError("hook deadline")
@@ -239,15 +248,8 @@ def main():
         result = dispatch(sys.argv[1], json.load(sys.stdin), timeout)
         if result:
             print(json.dumps(result), flush=True)
-    except (
-        OSError,
-        ValueError,
-        TypeError,
-        KeyError,
-        IndexError,
-        sqlite3.Error,
-        http.client.HTTPException,
-    ):
+    except Exception:
+        # Hook failures must never interrupt a host prompt.
         return
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)

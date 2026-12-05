@@ -59,6 +59,10 @@ class LearnerWorker:
             except Exception:
                 logger.exception("Background Chrysopoeia retrain failed")
                 if self._pending_triggers:
+                    try:
+                        await asyncio.wait_for(self._stop.wait(), timeout=1)
+                    except TimeoutError:
+                        pass
                     self._wake.set()
 
 
