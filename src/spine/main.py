@@ -239,7 +239,6 @@ def create_app(
         embeddings=embedding_provider,
         spend=spend_service,
         curator=curator_verdict_provider,
-        provider=owned_curator_provider or extractor_provider,
     )
     learner_service.compaction_learner = compaction_learner
     m2k_service = M2KService(

@@ -37,11 +37,12 @@ def rejected_parameter(status: int, error: object, settings: Mapping) -> str | N
         error = error.get("error", error)
     detail = error if isinstance(error, dict) else {}
     metadata = detail.get("metadata")
-    if isinstance(metadata, dict) and isinstance(raw := metadata.get("raw"), str):
-        try:
-            upstream = json.loads(raw)
-        except ValueError:
-            upstream = raw
+    if isinstance(metadata, dict) and (upstream := metadata.get("raw")):
+        if isinstance(upstream, str):
+            try:
+                upstream = json.loads(upstream)
+            except ValueError:
+                pass
         if name := rejected_parameter(status, upstream, settings):
             return name
     message = str(detail.get("message", error)).casefold()
@@ -49,19 +50,28 @@ def rejected_parameter(status: int, error: object, settings: Mapping) -> str | N
         str(detail.get("code", "")).startswith("unsupported_")
         or re.search(
             r"unsupported|not supported|does not support|unrecognized|unknown parameter"
-            r"|only (?:the )?default .*supported",
+            r"|may only be set to|only (?:the )?default .*supported",
             message,
         )
     ):
         return None
+    param = detail.get("param")
+    if param is None:
+        # Read a parameter label or the subject of a rejection, never a noun
+        # elsewhere in the diagnosis (e.g. "does not support tool usage").
+        match = re.search(
+            r"\b(?:unsupported (?:parameter|value)|unknown parameter"
+            r"|unrecognized (?:request )?argument(?: supplied)?)"
+            r"""(?:\s*:\s*|\s+)['"`]?([\w.-]+)"""
+            r"""|(?:^|\bparameter\s+|['"`])([\w.-]+)['"`]?\s+"""
+            r"(?:is (?:not supported|unsupported)|may only be set to|does not support)\b"
+            r"""|\bdoes not support\s+['"`]([\w.-]+)['"`]""",
+            message,
+        )
+        if match:
+            param = next(name for name in match.groups() if name is not None)
     for key in ("temperature", "usage", "openrouter_usage"):
-        name = "usage" if key == "openrouter_usage" else key
-        if key not in settings:
-            continue
-        if param := detail.get("param"):
-            if param in (name, key):
-                return key
-        elif re.search(rf"\b(?:{name}|{key})\b", message):
+        if key in settings and (key == param or (key == "openrouter_usage" and param == "usage")):
             return key
     return None
 
@@ -532,25 +542,31 @@ class OpenRouterCatalogClient:
         self._named_routes: dict[str, tuple[ModelRoute, datetime]] = {}
         self._parameter_listing: dict[str, frozenset[str] | None] = {}
         self._parameters_until = 0.0
+        self._parameters_retry_at = 0.0
         self._lock = asyncio.Lock()
 
-    async def parameters_for(self, model_id: str) -> frozenset[str] | None:
+    async def parameters_for(
+        self, model_id: str, *, client: httpx.AsyncClient | None = None
+    ) -> frozenset[str] | None:
         """A background request needs only /models, even when the source lists no window."""
         if cached := self._fresh_cache():
             return next(
                 (m.supported_parameters for m in cached.listing if m.model_id == model_id), None
             )
         async with self._lock:
+            if self._monotonic() < self._parameters_retry_at:
+                return self._parameter_listing.get(model_id) or frozenset()
             if self._monotonic() >= self._parameters_until:
                 try:
-                    response = await self._request_client().get(
+                    response = await (client or self._request_client()).get(
                         f"{self._base_url}/models",
                         headers={"Authorization": f"Bearer {self._api_key}"},
                         timeout=10,
                     )
                     listing = parse_model_listing(_response_json(response, "models"))
                 except (httpx.HTTPError, ModelCatalogUnavailable, ValueError):
-                    return self._parameter_listing.get(model_id)
+                    self._parameters_retry_at = self._monotonic() + 60
+                    return self._parameter_listing.get(model_id) or frozenset()
                 self._parameter_listing = {m.model_id: m.supported_parameters for m in listing}
                 self._parameters_until = self._monotonic() + _CATALOG_TTL_SECONDS
             return self._parameter_listing.get(model_id)

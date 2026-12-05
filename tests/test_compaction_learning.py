@@ -22,6 +22,7 @@ from spine.learner.contracts import CompactionTrigger
         ([httpx.ReadTimeout("silent"), 200], 2, "ReadTimeout"),
         ([503, 200], 2, "HTTP 503"),
         ([429, 200], 2, "HTTP 429"),
+        ([408, 200], 2, "HTTP 408"),
         ([httpx.ReadTimeout("silent"), httpx.ReadTimeout("silent"), 200], 2, None),
         ([400, 200], 1, None),
     ],

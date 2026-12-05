@@ -98,3 +98,173 @@ async def test_background_reasoning_model_returns_and_receipts_once(
     (event,) = spend.append.await_args.args[0]
     assert event.provider == "openai"
     assert event.meta.get("omitted_parameter") == ("temperature" if advertises else None)
+
+
+@pytest.mark.parametrize(
+    "error,omitted",
+    [
+        ({"message": "`temperature` may only be set to 1 when thinking is enabled"}, "temperature"),
+        (
+            {
+                "metadata": {
+                    "raw": json.dumps(
+                        {
+                            "error": {
+                                "message": "`temperature` may only be set to 1 "
+                                "when thinking is enabled"
+                            }
+                        }
+                    )
+                }
+            },
+            "temperature",
+        ),
+        ({"message": "This model does not support tool usage"}, None),
+        ({"message": "Unknown parameter: 'usage'"}, "usage"),
+        ({"param": "usage", "code": "unsupported_parameter"}, "usage"),
+    ],
+    ids=["anthropic", "wrapped", "tool-usage", "named-usage", "structured-usage"],
+)
+async def test_learner_retries_only_the_identified_field(monkeypatch, error, omitted):
+    """A-086 / F169: retry a provider refusal without dropping unrelated accounting fields."""
+    bodies = []
+
+    def respond(request):
+        if request.method == "GET":
+            return httpx.Response(
+                200, json={"data": [{"id": "model", "supported_parameters": ["temperature"]}]}
+            )
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            return httpx.Response(400, json={"error": error})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(respond), **kw)
+    )
+    spend = AsyncMock()
+    curator = OpenRouterBackgroundProvider(
+        api_key="fixture", model="openrouter:model", spend_service=spend
+    )
+    worker = CompactionLearner(
+        None,
+        principal="owner",
+        curator=curator,
+        embeddings=None,
+        spend=spend,
+        settings=Settings(
+            database_url="postgresql+asyncpg://unused", token="fixture", openai_api_key="fixture"
+        ),
+    )
+    try:
+        if omitted:
+            assert await worker._call("Replay.", mint_ulid(), [], kind="replay") == {}
+            assert omitted not in bodies[1] and bodies[0] == {
+                **bodies[1],
+                omitted: bodies[0][omitted],
+            }
+            assert spend.append.await_args.args[0][0].meta["omitted_parameter"] == omitted
+        else:
+            with pytest.raises(httpx.HTTPStatusError):
+                await worker._call("Replay.", mint_ulid(), [], kind="replay")
+            assert len(bodies) == 1
+            spend.append.assert_not_awaited()
+        assert bodies[0]["usage"] == {"include": True}
+    finally:
+        await curator.aclose()
+
+
+@pytest.mark.parametrize("failure", ["404", "timeout"])
+async def test_unavailable_catalog_cools_down_and_recovers(monkeypatch, failure):
+    """A-021: an offline catalog cannot stall every fact or force a rejected sampling value."""
+    from spine.model_policy import OpenRouterCatalogClient
+
+    clock = [100.0]
+    lookups = []
+    clients = []
+
+    def respond(request):
+        lookups.append(request.url.path)
+        if len(lookups) == 1:
+            if failure == "timeout":
+                raise httpx.ReadTimeout("catalog unavailable")
+            return httpx.Response(404)
+        return httpx.Response(
+            200, json={"data": [{"id": "model", "supported_parameters": ["temperature"]}]}
+        )
+
+    client_type = httpx.AsyncClient
+
+    def make_client(**kw):
+        client = client_type(transport=httpx.MockTransport(respond), **kw)
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr(httpx, "AsyncClient", make_client)
+    catalog = OpenRouterCatalogClient("fixture", monotonic=lambda: clock[0])
+    try:
+        first = await catalog.parameters_for("model")
+        second = await catalog.parameters_for("model")
+        assert lookups == ["/api/v1/models"]
+        assert first == second == frozenset()
+        clock[0] += 61
+        assert await catalog.parameters_for("model") == {"temperature"}
+        assert len(lookups) == 2
+    finally:
+        await catalog.aclose()
+    assert clients and all(client.is_closed for client in clients)
+
+
+@pytest.mark.parametrize("kind", ["absent", "selector", "different-url", "different-key"])
+async def test_learner_uses_its_own_endpoint_and_key(monkeypatch, kind):
+    """A-021: curator selection must never send compaction traffic or spend to its credential."""
+    from types import SimpleNamespace
+
+    seen = []
+
+    def respond(request):
+        seen.append((request.url.host, request.headers["Authorization"]))
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": []})
+        assert json.loads(request.content)["model"] == (
+            "configured" if kind == "absent" else "selected"
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: client_type(transport=httpx.MockTransport(respond), **kw)
+    )
+    base = "http://learner.test/v1"
+    spend = AsyncMock()
+    curator = None
+    if kind == "selector":
+        curator = SimpleNamespace(resolve_model=AsyncMock(return_value="selected"))
+    elif kind.startswith("different"):
+        curator = OpenRouterBackgroundProvider(
+            api_key="other-key",
+            model="selected",
+            spend_service=spend,
+            base_url="http://other.test/v1" if kind == "different-url" else base,
+        )
+    worker = CompactionLearner(
+        None,
+        principal="owner",
+        curator=curator,
+        embeddings=None,
+        spend=spend,
+        settings=Settings(
+            database_url="postgresql+asyncpg://unused",
+            token="fixture",
+            chat_model="configured",
+            chat_base_url=base,
+            openai_api_key="learner-key",
+        ),
+    )
+    try:
+        assert await worker._call("Replay.", mint_ulid(), [], kind="replay") == {}
+        assert seen == [("learner.test", "Bearer learner-key")] * 2
+    finally:
+        if isinstance(curator, OpenRouterBackgroundProvider):
+            await curator.aclose()

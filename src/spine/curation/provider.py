@@ -76,6 +76,55 @@ class UnavailableCuratorProvider:
         raise CuratorProviderError("curator model is not configured")
 
 
+def retryable_status(status):
+    return status in (408, 429) or status >= 500
+
+
+async def post_completion(client, endpoint, api_key, catalog, body, *, timeout, retry_stalls=False):
+    """Keep the chosen model and spend at most one retry on this request."""
+    supported = await catalog.parameters_for(body["model"], client=client)
+    routing = background_provider_routing(endpoint)
+    body = {
+        **body,
+        **filter_supported_parameters({"temperature": 0}, supported),
+        **routing,
+    }
+    if not routing:
+        body.pop("usage", None)
+
+    async def send():
+        return await client.post(
+            endpoint,
+            headers={"Authorization": f"Bearer {api_key}"},
+            json=body,
+            timeout=timeout,
+        )
+
+    try:
+        response = await send()
+    except httpx.TimeoutException as exc:
+        if not retry_stalls:
+            raise
+        meta = {"went_back_after": type(exc).__name__}
+    else:
+        if response.status_code == 400:
+            try:
+                error = response.json()
+            except ValueError:
+                error = response.text
+            name = rejected_parameter(400, error, body)
+            if name is None:
+                return response, {}
+            del body[name]
+            meta = {"omitted_parameter": name}
+        elif retry_stalls and retryable_status(response.status_code):
+            meta = {"went_back_after": f"HTTP {response.status_code}"}
+        else:
+            return response, {}
+    logging.getLogger(__name__).info("Retrying background completion: %s", meta)
+    return await send(), meta
+
+
 class OpenRouterBackgroundProvider:
     """Resolve one Memory model per job and record every completion."""
 
@@ -104,12 +153,10 @@ class OpenRouterBackgroundProvider:
         self._owns_client = client is None
         self._policy = policy
         self._static_model = configured_model(model, base_url)
-        self._catalog = OpenRouterCatalogClient(api_key, base_url=base_url, http_client=client)
+        self._catalog = OpenRouterCatalogClient(
+            api_key, base_url=base_url, http_client=self._client
+        )
         self._run_models: dict[tuple[str, str], str] = {}
-
-    @property
-    def provider_name(self) -> str:
-        return self._provider
 
     @property
     def configured_model(self):
@@ -140,49 +187,6 @@ class OpenRouterBackgroundProvider:
             self._run_models[key] = cached
         return cached
 
-    async def post_completion(self, body, *, timeout, retry_stalls=False):
-        """Keep the chosen model and spend at most one retry on this request."""
-        supported = await self._catalog.parameters_for(body["model"])
-        body = {
-            **body,
-            **filter_supported_parameters({"temperature": 0}, supported),
-            **background_provider_routing(self._endpoint),
-        }
-        if self._provider != "openrouter":
-            body.pop("usage", None)
-
-        async def send():
-            return await self._client.post(
-                self._endpoint,
-                headers={"Authorization": f"Bearer {self._api_key}"},
-                json=body,
-                timeout=timeout,
-            )
-
-        try:
-            response = await send()
-        except httpx.TimeoutException as exc:
-            if not retry_stalls:
-                raise
-            meta = {"went_back_after": type(exc).__name__}
-        else:
-            if response.status_code == 400:
-                try:
-                    error = response.json()
-                except ValueError:
-                    error = response.text
-                name = rejected_parameter(400, error, body)
-                if name is None:
-                    return response, {}
-                del body[name]
-                meta = {"omitted_parameter": name}
-            elif retry_stalls and (response.status_code == 429 or response.is_server_error):
-                meta = {"went_back_after": f"HTTP {response.status_code}"}
-            else:
-                return response, {}
-        logging.getLogger(__name__).info("Retrying background completion: %s", meta)
-        return await send(), meta
-
     async def complete(
         self,
         messages: list[dict[str, str]],
@@ -195,7 +199,11 @@ class OpenRouterBackgroundProvider:
     ) -> str:
         role = "curator verdict" if finding else "extractor"
         try:
-            response, retry = await self.post_completion(
+            response, retry = await post_completion(
+                self._client,
+                self._endpoint,
+                self._api_key,
+                self._catalog,
                 {
                     "model": model,
                     "messages": messages,
