@@ -7,16 +7,18 @@
     {
       "repo": "spine",
       "base": "1b1fe7b199db52bd5f07bc31975a326e9faf1101",
-      "head": "5e0cce4abf9fc70e6c495cd4d9b722062eba38c3"
+      "head": "18a891980593ae69c0444b135ce039e16593777d"
     }
   ],
   "unmapped": {
     "spine/tests/test_background_parameters.py": "Regression coverage or provider fixture for the model call; no shipped code in this file.",
+    "spine/tests/test_compaction_learning.py": "Regression coverage or provider fixture for the model call; no shipped code in this file.",
     "spine/tests/test_conversation_extractions.py": "Regression coverage or provider fixture for the model call; no shipped code in this file.",
     "spine/tests/test_curator_policy.py": "Regression coverage or provider fixture for the model call; no shipped code in this file.",
     "spine/verification/m8rt/FL-154.png": "M8RT evidence and checksums; no runtime behavior.",
+    "spine/verification/m8rt/SHA256SUMS": "M8RT evidence and checksums; no runtime behavior.",
     "spine/verification/m8rt/ledger-report.json": "M8RT evidence and checksums; no runtime behavior.",
-    "spine/verification/m8rt/SHA256SUMS": "M8RT evidence and checksums; no runtime behavior."
+    "spine/verification/m8rt/impacted.json": "M8RT evidence and checksums; no runtime behavior."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
