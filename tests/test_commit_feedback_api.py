@@ -1116,14 +1116,6 @@ async def test_feedback_is_exactly_once_and_cited_increments_frequency(
     assert _assert_json(await memory_client.post("/v1/feedback", json=cited_request), 200) == {
         "ok": True
     }
-    _assert_problem(
-        await memory_client.post(
-            "/v1/feedback",
-            json={**cited_request, "signal": "mid_thread_removed"},
-        ),
-        409,
-        "POST /v1/feedback",
-    )
     for memory_id in (null_id, gate_removed_id):
         _assert_problem(
             await memory_client.post(
@@ -1228,6 +1220,167 @@ async def test_feedback_is_exactly_once_and_cited_increments_frequency(
         cited_revisions[-1].origin_machine_id,
         cited_revisions[-1].reason,
     ) == ("system:feedback", "machine-gate", "feedback/cited")
+
+
+async def test_answer_replay_respects_the_delivered_subset_and_human_removal(
+    memory_client,
+    memory_session_factory,
+):
+    """A-036: a transport retry cannot double credit or overturn a person's correction."""
+    batch, first, second = uuid4(), uuid4(), uuid4()
+    body = "Blue birds nest beside the river"
+    for index, member in enumerate((first, second)):
+        await _insert_memory(
+            memory_session_factory, memory_id=member, label=str(index), body="edited"
+        )
+        await _insert_event(
+            memory_session_factory,
+            injection_id=batch,
+            memory_id=member,
+            rank=index + 1,
+            shown_as="injected",
+            event_seed=501 + index,
+            label=str(index),
+            body=body,
+            outcome="kept",
+        )
+    request = {"injection_id": str(batch), "assistant_text": body, "memory_ids": [str(first)]}
+    replies = await asyncio.gather(
+        *(memory_client.post("/v1/inject/answer", json=request) for _ in range(2))
+    )
+    assert [_assert_json(r, 200) for r in replies] == [{"cited_memory_ids": [str(first)]}] * 2
+    for signal in ("mid_thread_removed", "mid_thread_added"):
+        response = await memory_client.post(
+            "/v1/feedback",
+            json={"injection_id": str(batch), "memory_id": str(first), "signal": signal},
+        )
+        assert response.status_code == 200
+        assert (await memory_client.post("/v1/inject/answer", json=request)).json() == {
+            "cited_memory_ids": []
+        }
+    async with memory_session_factory() as session:
+        assert (await session.get(MemoryUnit, first)).stats["citations"] == 1
+        assert (await session.get(MemoryUnit, second)).stats["citations"] == 0
+
+
+async def test_person_can_add_a_miss_from_outside_the_batch(
+    memory_client,
+    memory_session_factory,
+    embedding_provider,
+):
+    """ADR-005: learn from a missed memory with the original prompt and scorer."""
+    member, missed = uuid4(), uuid4()
+    await _insert_memory(memory_session_factory, memory_id=member, label="First", body="First fact")
+    embedding_provider.set("remember garden", basis_vector(0))
+    response = await memory_client.post(
+        "/v1/inject/prepare",
+        json={
+            "principal_id": "owner",
+            "agent_id": "host",
+            "machine_id": "laptop",
+            "thread_id": str(uuid4()),
+            "project_key": "alpha",
+            "location_path": "garden",
+            "prompt": "remember garden",
+            "model_context_tokens": 8192,
+        },
+    )
+    prepared = _assert_json(response, 200)
+    batch = prepared["injection_id"]
+    await _insert_memory(
+        memory_session_factory, memory_id=missed, label="Garden", body="A missed fact"
+    )
+    for _ in range(2):
+        response = await memory_client.post(
+            "/v1/feedback",
+            json={"injection_id": batch, "memory_id": str(missed), "signal": "mid_thread_added"},
+        )
+        assert response.status_code == 200
+    async with memory_session_factory() as session:
+        row = (
+            await session.scalars(select(InjectionEvent).where(InjectionEvent.memory_id == missed))
+        ).one()
+        assert row.outcome == "mid_thread_added" and row.actor_class == "human"
+        assert row.features["kw"] > 0 and row.features["sem"] == 1
+        assert row.scorer_version == prepared["scorer_version"]
+
+
+async def test_feedback_on_overlapping_near_miss_and_cut_grades_one_row(
+    memory_client, memory_session_factory
+):
+    """A-031: a budget boundary and its near-miss card represent one human choice."""
+    batch, member = uuid4(), uuid4()
+    for i, band in enumerate(("near_miss", "budget_cut")):
+        await _insert_event(
+            memory_session_factory,
+            injection_id=batch,
+            memory_id=member,
+            rank=3,
+            shown_as=band,
+            event_seed=501 + i,
+            label="Cut",
+            body="Budget cut",
+            outcome="budget_cut" if i else None,
+        )
+    response = await memory_client.post(
+        "/v1/feedback",
+        json={"injection_id": str(batch), "memory_id": str(member), "signal": "mid_thread_added"},
+    )
+    assert response.status_code == 200
+    async with memory_session_factory() as session:
+        assert set(await session.scalars(select(InjectionEvent.outcome))) == {
+            "budget_cut",
+            "mid_thread_added",
+        }
+
+
+async def test_empty_batch_add_is_visible_once_without_a_grade(
+    memory_client, memory_session_factory, embedding_provider
+):
+    """ADR-005: a missing historical score must not lose or fabricate a human decision."""
+    prompt = "An empty garden"
+    embedding_provider.set(prompt, basis_vector(0))
+    prepared = _assert_json(
+        await memory_client.post(
+            "/v1/inject/prepare",
+            json={
+                "thread_id": str(uuid4()),
+                "agent_id": "host",
+                "machine_id": "laptop",
+                "principal_id": "owner",
+                "project_key": "alpha",
+                "prompt": prompt,
+                "model_context_tokens": 8192,
+            },
+        ),
+        200,
+    )
+    member = uuid4()
+    await _insert_memory(
+        memory_session_factory, memory_id=member, label="Later", body="A missed fact"
+    )
+    request = {
+        "principal_id": "owner",
+        "injection_id": prepared["injection_id"],
+        "memory_id": str(member),
+        "signal": "mid_thread_added",
+    }
+    for _ in range(2):
+        assert _assert_json(await memory_client.post("/v1/feedback", json=request), 200) == {
+            "ok": True
+        }
+    async with memory_session_factory() as session:
+        assert not await session.scalar(select(InjectionEvent.id))
+        reasons = (
+            await session.scalars(
+                select(MemoryRevision.reason).where(MemoryRevision.editor == "system:feedback")
+            )
+        ).all()
+        assert (
+            len(reasons) == 1
+            and prepared["injection_id"] in reasons[0]
+            and "ungraded" in reasons[0]
+        )
 
 
 @pytest.mark.asyncio

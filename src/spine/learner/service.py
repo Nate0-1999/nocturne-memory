@@ -372,7 +372,6 @@ class LearnerService:
         started_at: datetime,
         job_id: str | None = None,
     ) -> RetrainResponse | None:
-        await sweep_unused(session, self._owner_principal_id)
         configs = (await session.execute(select(ScorerConfigRow))).scalars().all()
         active_rows = [row for row in configs if row.active]
         if len(active_rows) != 1:
@@ -402,6 +401,7 @@ class LearnerService:
         eligible_dispositions = len(evidence.examples)
         if due_only and not await self._background_due(session, eligible_dispositions):
             return None
+        await sweep_unused(session, self._owner_principal_id)
         corpus = _balanced_corpus(
             evidence.examples,
             evidence.share_boundaries,

@@ -139,6 +139,16 @@ class FeedbackResponse(ContractModel):
     ok: Literal[True]
 
 
+class InjectionAnswer(ContractRequest):
+    injection_id: UUID
+    assistant_text: str
+    memory_ids: list[UUID] | None = None
+
+
+class InjectionAnswerResult(ContractModel):
+    cited_memory_ids: list[UUID]
+
+
 class InjectionEventAnnotationInput(ContractRequest):
     """One guarded A-053 verification-only classification request."""
 
