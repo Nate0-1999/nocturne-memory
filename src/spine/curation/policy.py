@@ -7,9 +7,16 @@ from spine.ids import mint_ulid
 from spine.model_policy import parse_model_policy
 
 
+def configured_model(model: str, base_url: str) -> str:
+    if base_url.rstrip("/") == "https://openrouter.ai/api/v1":
+        return (
+            model if model.startswith("openrouter:") else "openrouter:" + model.replace(":", "/", 1)
+        )
+    return "openai:" + model.removeprefix("openai:")
+
+
 class CuratorPolicy:
     table = "curator_model_policy"
-    default_strategy = None
 
     def __init__(
         self,
@@ -19,11 +26,7 @@ class CuratorPolicy:
         base_url: str = "https://openrouter.ai/api/v1",
     ):
         self._sessions = sessions
-        if base_url == "https://openrouter.ai/api/v1" and not default_model.startswith(
-            "openrouter:"
-        ):
-            default_model = "openrouter:" + default_model.replace(":", "/", 1)
-        self.default = self.default_strategy or f"pinned:{default_model}"
+        self.default = "pinned:" + configured_model(default_model, base_url)
 
     async def read(self, principal_id: str) -> str:
         async with self._sessions() as session:
@@ -51,4 +54,3 @@ class CuratorPolicy:
 
 class ExtractorPolicy(CuratorPolicy):
     table = "extractor_model_policy"
-    default_strategy = "elbow"

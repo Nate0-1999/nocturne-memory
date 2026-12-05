@@ -11,7 +11,7 @@ from uuid import uuid4, uuid5
 from pydantic import ValidationError
 from sqlalchemy import select, text
 
-from spine.curation.provider import MemoryModelError, _strip_fence
+from spine.curation.provider import MemoryModelError, NoModelEndpoint, _strip_fence
 from spine.db.models import TranscriptRecord
 from spine.extraction.contracts import ConversationExtraction, ConversationResult, SegmentMessage
 from spine.extraction.facts import (
@@ -230,8 +230,20 @@ class ConversationExtractor:
         run = mint_ulid()
         machine = body.machine_id or body.host
         model = await self.provider.resolve_model(body.principal_id, run)
+        selected_model = model
+        last_model = None
+
+        async def request(messages):
+            return await self.provider.complete(
+                messages,
+                model=model,
+                run_uid=run,
+                machine_id=machine,
+                principal_id=body.principal_id,
+            )
 
         async def complete(instructions, prompt, schema):
+            nonlocal model, last_model
             messages = [
                 {"role": "system", "content": instructions},
                 {
@@ -242,13 +254,14 @@ class ConversationExtractor:
                 },
             ]
             for attempt in range(2):
-                content = await self.provider.complete(
-                    messages,
-                    model=model,
-                    run_uid=run,
-                    machine_id=machine,
-                    principal_id=body.principal_id,
-                )
+                try:
+                    content = await request(messages)
+                except NoModelEndpoint:
+                    if model == self.provider.configured_model:
+                        raise
+                    model = self.provider.configured_model
+                    content = await request(messages)
+                last_model = model
                 try:
                     return schema.model_validate_json(_strip_fence(content))
                 except ValidationError as error:
@@ -304,6 +317,21 @@ class ConversationExtractor:
             facts, groups = [], {}
             locations = {m.id: m.location for m in body.messages}
             for item in await checked_facts(draft.candidates, limit, repair):
+                keywords = list(
+                    dict.fromkeys(k.strip().casefold() for k in item.keywords if k.strip())
+                )
+                try:
+                    candidate = ExtractionCandidate(
+                        label=item.label.strip(),
+                        body=item.body.strip(),
+                        kind=item.kind,
+                        keywords=keywords,
+                        project_key=body.project_key,
+                        verdict="new",
+                    )
+                except ValidationError:
+                    # ADR-022: an unusable draft cannot prevent its siblings reaching review.
+                    continue
                 neighbors = (
                     await self.memory.search(
                         SearchMemoriesQuery(principal_id=body.principal_id, query=item.body, k=5)
@@ -342,18 +370,17 @@ class ConversationExtractor:
                     {locations[mid] for mid in item.source_message_ids if locations.get(mid)}
                 )
                 try:
-                    location = os.path.commonpath(folders) if folders else body.location
+                    location = (
+                        (os.path.commonpath(folders) or body.location) if folders else body.location
+                    )
                 except ValueError:
                     location = body.location
-                candidate = ExtractionCandidate(
-                    label=item.label.strip(),
-                    body=item.body.strip(),
-                    kind=item.kind,
-                    keywords=[k.strip().lower() for k in item.keywords],
-                    project_key=body.project_key,
-                    origin_locations=folders if len(folders) > 1 else [],
-                    verdict=proposed.verdict,
-                    target_ids=proposed.target_ids,
+                candidate = candidate.model_copy(
+                    update=dict(
+                        origin_locations=folders if len(folders) > 1 else [],
+                        verdict=proposed.verdict,
+                        target_ids=proposed.target_ids,
+                    )
                 )
                 groups.setdefault(location, []).append((uid, candidate))
             requests = [
@@ -374,6 +401,8 @@ class ConversationExtractor:
                 facts=facts,
                 groups=requests,
                 policy=policy,
+                model=last_model,
+                fallback_from=selected_model if selected_model != last_model else None,
             )
         finally:
             self.provider.finish(body.principal_id, run)
@@ -383,6 +412,8 @@ class ConversationExtractor:
         result.working_summary = prepared["working_summary"]
         result.open_loops = prepared["open_loops"]
         result.policy = prepared["policy"]
+        result.model = prepared.get("model")
+        result.fallback_from = prepared.get("fallback_from")
         result.facts = prepared["facts"]
         facts = {fact["candidate_id"]: fact for fact in result.facts}
         result.duplicate_count = sum(f["verdict"] == "already_known" for f in result.facts)

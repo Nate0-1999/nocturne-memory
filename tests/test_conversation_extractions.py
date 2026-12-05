@@ -353,6 +353,7 @@ async def test_compaction_retries_return_the_run_cards_and_preserve_each_folder(
         [
             (["/one"], "/one"),
             ([], "/thread"),
+            (["one", "two"], "/thread"),
             (
                 ["/one", "relative"] if mixed else ["/two/a", "/two/b"],
                 "/thread" if mixed else "/two",
@@ -393,7 +394,7 @@ async def test_extractor_policy_routes(memory_client):
     base = "/v1/conversation-extractions"
     policy = base + "/model-policy"
     assert (await memory_client.get(policy, params={"principal_id": "local"})).json() == {
-        "policy": "elbow"
+        "policy": "pinned:openrouter:z-ai/glm-5.3-flash"
     }
     assert (await memory_client.get(policy, params={"principal_id": "other"})).status_code == 403
     for principal, value, status in [
@@ -404,6 +405,10 @@ async def test_extractor_policy_routes(memory_client):
     ]:
         result = await memory_client.put(policy, json=dict(principal_id=principal, policy=value))
         assert result.status_code == status
+        if status == 200:
+            assert (await memory_client.get(policy, params={"principal_id": "local"})).json() == {
+                "policy": value
+            }
 
 
 async def test_idle_cutoff_and_disabled_route(memory_app, memory_client):
@@ -444,7 +449,7 @@ async def test_known_and_refused_merge_verdicts_use_the_existing_review_queue(
     uid = response.json()["created"]["memory_id"]
     for verdict, body in [("already_known", base), ("merge", fresh)]:
         memory_app.state.extractor.provider = ScriptedExtractor(
-            draft(body, ["m"]), dict(verdict=verdict, target_ids=[uid])
+            draft(body, ["m"]), dict(verdict=verdict, target_ids=[uid, uid])
         )
         response = await memory_client.post(
             "/v1/conversation-extractions",
@@ -483,6 +488,7 @@ async def test_extractor_spend_has_one_reference_per_provider_call(
 
     spend = AsyncMock()
     policy = ExtractorPolicy(memory_session_factory, "openrouter:vendor/fallback")
+    await policy.save("local", "elbow")
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
             lambda req: httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
@@ -515,6 +521,7 @@ async def test_extractor_spend_has_one_reference_per_provider_call(
                 provider._catalog, "load", AsyncMock(side_effect=ModelCatalogUnavailable("offline"))
             )
             assert await provider.resolve_model("local", mint_ulid()) == "vendor/fallback"
+            provider._catalog.load.assert_awaited_once()
         finally:
             await provider.aclose()
 
@@ -581,3 +588,171 @@ async def test_one_close_groups_each_card_by_its_own_source_folder(
         card["candidate"]["body"]: card["candidate"]["origin_location"]
         for card in result.json()["cards"]
     } == {m["text"]: m["location"] or "/project" for m in messages}
+
+
+@pytest.mark.parametrize("kind", ["curator", "extractor"])
+@pytest.mark.parametrize("model", ["local-model", "qwen3:1.7b"])
+async def test_local_background_roles_use_offline_init_names(
+    memory_session_factory, monkeypatch, kind, model
+):
+    """A-021 preserves the wire model on the offline home's OpenAI-compatible server."""
+    from unittest.mock import AsyncMock
+
+    from spine.curation.policy import CuratorPolicy, ExtractorPolicy
+    from spine.curation.provider import OpenRouterBackgroundProvider, OpenRouterCuratorProvider
+
+    base = "http://127.0.0.1:11434/v1/"
+    store = (CuratorPolicy if kind == "curator" else ExtractorPolicy)(
+        memory_session_factory, model, base_url=base
+    )
+    provider = (OpenRouterCuratorProvider if kind == "curator" else OpenRouterBackgroundProvider)(
+        api_key="fixture", model=model, base_url=base, policy=store, spend_service=AsyncMock()
+    )
+    try:
+        catalog = AsyncMock(
+            side_effect=AssertionError("local server must not query the broker catalog")
+        )
+        monkeypatch.setattr(provider._catalog, "load", catalog)
+        assert await store.read("local") == f"pinned:openai:{model}"
+        assert await provider.resolve_model("local", "default") == model
+        for policy, expected in [
+            ("pinned:openai:other", "other"),
+            ("elbow", model),
+            ("max", model),
+        ]:
+            await store.save("local", policy)
+            assert await provider.resolve_model("local", policy) == expected
+        catalog.assert_not_awaited()
+    finally:
+        await provider.aclose()
+
+
+@pytest.mark.parametrize("both_refused", [False, True])
+async def test_no_endpoints_retries_the_configured_model_once(
+    memory_app, memory_client, embedding_provider, both_refused
+):
+    """A-086 and A-021 preserve background routing and attribute the actual fallback model."""
+    import json
+    from unittest.mock import AsyncMock
+
+    import httpx
+    from conftest import basis_vector
+
+    from spine.curation.provider import OpenRouterBackgroundProvider
+
+    policy = memory_app.state.extractor_policy
+    await policy.save("local", "pinned:openrouter:vendor/unreachable")
+    calls = []
+    body = "The copper book contains indexes."
+    embedding_provider.set(body, basis_vector(0))
+
+    def respond(req):
+        data = json.loads(req.content)
+        calls.append(data["model"])
+        assert data["provider"]["require_parameters"]
+        if both_refused or len(calls) == 1:
+            return httpx.Response(
+                404,
+                json={
+                    "error": {
+                        "message": "No endpoints found that can handle the requested parameters"
+                    }
+                },
+            )
+        content = draft(body, ["m"]) if len(calls) == 2 else dict(verdict="new", target_ids=[])
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps(content)}}]}
+        )
+
+    spend = AsyncMock()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = OpenRouterBackgroundProvider(
+            api_key="fixture",
+            model="openrouter:vendor/configured",
+            base_url="https://openrouter.ai/api/v1/",
+            client=client,
+            policy=policy,
+            spend_service=spend,
+        )
+        memory_app.state.extractor.provider = provider
+        try:
+            res = await memory_client.post(
+                "/v1/conversation-extractions",
+                json=dict(
+                    host="editor",
+                    principal_id="local",
+                    thread="fallback",
+                    reason="close",
+                    messages=[dict(id="m", role="user", text=body)],
+                ),
+            )
+            if both_refused:
+                assert res.status_code == 503 and "refused by the provider" in res.json()["detail"]
+                version = res.headers["x-extractor-configuration"]
+                state = await memory_client.get(
+                    "/v1/conversation-extractions/configuration", params={"principal_id": "local"}
+                )
+                assert state.json()["version"] == version
+                await policy.save("local", "max")
+                changed = await memory_client.get(
+                    "/v1/conversation-extractions/configuration", params={"principal_id": "local"}
+                )
+                assert changed.json()["version"] != version
+                assert calls == ["vendor/unreachable", "vendor/configured"]
+            else:
+                assert res.is_success, res.text
+                assert calls == ["vendor/unreachable", "vendor/configured", "vendor/configured"]
+                assert (
+                    res.json()["model"] == "vendor/configured"
+                    and res.json()["fallback_from"] == "vendor/unreachable"
+                )
+                assert [c.args[0][0].model for c in spend.append.await_args_list] == calls[1:]
+        finally:
+            await provider.aclose()
+
+
+async def test_bad_candidate_is_isolated_from_other_cards(
+    memory_app, memory_client, embedding_provider
+):
+    """ADR-022 and A-033 preserve valid cards when a sibling fails the queue shape."""
+    from conftest import basis_vector
+
+    body = "The copper book contains indexes."
+    bad = "The brass map uses squares."
+    for i, b in enumerate([body, bad]):
+        embedding_provider.set(b, basis_vector(i))
+    candidates = [
+        dict(draft(b, ["m", "n"])["candidates"][0], label=label, keywords=keywords)
+        for b, label, keywords in [
+            (bad, " ", ["brass", "map"]),
+            (bad, "Map", ["Copper", "copper"]),
+            (body, "Book", [" ", "Copper", "copper", "Index"]),
+        ]
+    ]
+    memory_app.state.extractor.provider = ScriptedExtractor(
+        dict(working_summary="Book", open_loops=[], candidates=candidates),
+        *[dict(verdict="new", target_ids=[]) for _ in candidates],
+    )
+    res = await memory_client.post(
+        "/v1/conversation-extractions",
+        json=dict(
+            host="editor",
+            principal_id="local",
+            thread="shape",
+            reason="compaction",
+            location="/thread",
+            messages=[
+                dict(id="m", role="user", text=body, location="one"),
+                dict(id="n", role="user", text=bad, location="two"),
+            ],
+        ),
+    )
+    assert res.is_success, res.text
+    [card] = res.json()["cards"]
+    assert (
+        card["candidate"]["keywords"] == ["copper", "index"]
+        and card["candidate"]["origin_location"] == "/thread"
+    )
+    assert [
+        fact["body"] for fact in res.json()["facts"] if fact["outcome"]["status"] == "admitted"
+    ] == [body]

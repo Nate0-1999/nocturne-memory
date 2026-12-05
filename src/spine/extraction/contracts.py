@@ -57,3 +57,5 @@ class ConversationResult(ExtractionResponse):
     already_extracted: bool = False
     facts: list[dict[str, Any]] = Field(default_factory=list)
     policy: dict[str, Any] | None = None
+    model: str | None = None
+    fallback_from: str | None = None

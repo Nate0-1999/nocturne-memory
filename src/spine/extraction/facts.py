@@ -234,6 +234,7 @@ def verdict_prompt(candidate, neighbors):
 
 
 def checked_verdict(output, neighbors):
+    output = output.model_copy(update={"target_ids": list(dict.fromkeys(output.target_ids))})
     allowed = {UUID(item["memory_id"]) for item in neighbors}
     if any(target not in allowed for target in output.target_ids) or (
         output.verdict == "new"

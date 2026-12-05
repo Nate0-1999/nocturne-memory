@@ -897,6 +897,28 @@
             "title": "Facts",
             "type": "array"
           },
+          "fallback_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback From"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "open_loops": {
             "items": {
               "type": "string"
@@ -9067,6 +9089,58 @@
           }
         ],
         "summary": "Extract",
+        "tags": [
+          "conversation extraction"
+        ]
+      }
+    },
+    "/v1/conversation-extractions/configuration": {
+      "get": {
+        "description": "A host can resume deferred work when the effective extractor settings change.",
+        "operationId": "configuration_v1_conversation_extractions_configuration_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Configuration V1 Conversation Extractions Configuration Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "StaticBearer": []
+          }
+        ],
+        "summary": "Configuration",
         "tags": [
           "conversation extraction"
         ]

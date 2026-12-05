@@ -25,6 +25,7 @@ INJECTION_ID = "00000000-0000-0000-0000-000000000002"
 SPINE_ROUTES = {
     ("POST", "/v1/conversation-extractions"),
     ("GET", "/v1/conversation-extractions/idle-cutoff"),
+    ("GET", "/v1/conversation-extractions/configuration"),
     ("GET", "/v1/conversation-extractions/model-policy"),
     ("PUT", "/v1/conversation-extractions/model-policy"),
     ("POST", "/v1/retrain-jobs"),

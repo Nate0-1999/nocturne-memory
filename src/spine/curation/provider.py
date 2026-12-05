@@ -15,7 +15,7 @@ from spine.curation.contracts import (
     HealthFinding,
     PalaceHealthReport,
 )
-from spine.curation.policy import CuratorPolicy
+from spine.curation.policy import CuratorPolicy, configured_model
 from spine.ids import mint_ulid
 from spine.model_policy import ModelPolicyResolver, OpenRouterCatalogClient
 from spine.spend.contracts import SpendEventInput
@@ -37,6 +37,15 @@ class CuratorVerdictProvider(Protocol):
 
 class MemoryModelError(RuntimeError):
     """A background model could not complete its request."""
+
+
+class ExtractorRefused(MemoryModelError):
+    def __init__(self):
+        super().__init__("Memory's extractor model was refused by the provider.")
+
+
+class NoModelEndpoint(ExtractorRefused):
+    """The broker has no route supporting the requested parameters."""
 
 
 class CuratorProviderError(MemoryModelError):
@@ -80,6 +89,7 @@ class OpenRouterBackgroundProvider:
         if not api_key.strip():
             raise ValueError("Memory model provider requires an API key")
         self._api_key = api_key
+        base_url = base_url.rstrip("/")
         self._provider = "openrouter" if base_url == "https://openrouter.ai/api/v1" else "openai"
         self._spend_service = spend_service
         self._endpoint = f"{base_url.rstrip('/')}/chat/completions"
@@ -87,9 +97,13 @@ class OpenRouterBackgroundProvider:
         self._client = client or httpx.AsyncClient()
         self._owns_client = client is None
         self._policy = policy
-        self._static_model = model
+        self._static_model = configured_model(model, base_url)
         self._catalog = OpenRouterCatalogClient(api_key, base_url=base_url)
         self._run_models: dict[tuple[str, str], str] = {}
+
+    @property
+    def configured_model(self):
+        return self._static_model.partition(":")[2]
 
     async def resolve_model(self, principal_id: str, run_uid: str) -> str:
         key = (principal_id, run_uid)
@@ -97,17 +111,22 @@ class OpenRouterBackgroundProvider:
         if cached is None:
             selected = self._static_model
             if self._policy is not None:
-                # The selector uses provider:model syntax. Local servers also accept bare IDs.
-                static = selected if ":" in selected else f"{self._provider}:{selected}"
-                resolver = ModelPolicyResolver(
-                    policy=await self._policy.read(principal_id),
-                    static_model=static,
-                    static_context_tokens=1_000_000,
-                    catalog=self._catalog,
-                )
-                resolved = (await resolver.resolve(run_uid)).model
-                selected = self._static_model if resolved == static else resolved
-            cached = _openrouter_model(selected) if self._provider == "openrouter" else selected
+                policy = await self._policy.read(principal_id)
+                if policy.startswith("pinned:"):
+                    selected = policy.removeprefix("pinned:")
+                elif self._provider == "openrouter":
+                    resolver = ModelPolicyResolver(
+                        policy=policy,
+                        static_model=selected,
+                        static_context_tokens=1_000_000,
+                        catalog=self._catalog,
+                    )
+                    selected = (await resolver.resolve(run_uid)).model
+            cached = (
+                _openrouter_model(selected)
+                if self._provider == "openrouter"
+                else selected.removeprefix("openai:")
+            )
             self._run_models[key] = cached
         return cached
 
@@ -138,6 +157,10 @@ class OpenRouterBackgroundProvider:
         except httpx.RequestError as exc:
             raise self.error_type(f"{role} request failed") from exc
         if response.status_code < 200 or response.status_code >= 300:
+            if finding is None and response.status_code in {400, 401, 403, 404, 422}:
+                if response.status_code == 404 and "no endpoints" in response.text.casefold():
+                    raise NoModelEndpoint()
+                raise ExtractorRefused()
             raise self.error_type(f"{role} provider returned HTTP {response.status_code}")
         try:
             payload = response.json()
