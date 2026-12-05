@@ -1433,3 +1433,76 @@ async def test_prepare_provider_failure_and_request_validation_are_write_free(
         assert await session.get(Thread, failed_thread_id) is None
         assert await session.scalar(select(func.count()).select_from(Thread)) == 0
         assert await session.scalar(select(func.count()).select_from(InjectionEvent)) == 0
+
+
+async def test_external_session_first_prepare_and_location(
+    memory_client, memory_session_factory, embedding_provider
+):
+    """SPEC C.4 and M8MS3 require passive first-turn learning on a mapped external thread."""
+    from spine.extraction.contracts import ConversationExtraction
+
+    thread = ConversationExtraction(
+        principal_id="owner", host="editor", thread="s1", reason="close"
+    )
+    mid = uuid4()
+    await _insert_memory(
+        memory_session_factory,
+        memory_id=mid,
+        label="Alpha",
+        body="alpha",
+        embedding=basis_vector(0),
+        project_key="/work/alpha",
+        origin_path="src",
+    )
+    embedding_provider.set("alpha", basis_vector(0))
+    body = _prepare_body(
+        thread_id=thread.thread_id,
+        prompt="alpha",
+        mode="autonomous",
+        agent_id="editor",
+        external_session_id="s1",
+        project_key="/work/alpha",
+        location_path="/work/alpha/src",
+    )
+    first = _assert_json(await memory_client.post("/v1/inject/prepare", json=body), 200)
+    assert "alpha" in first["final_block"].lower()
+    assert first["injected"][0]["features"]["loc"] == 1
+    second = await memory_client.post(
+        "/v1/inject/prepare", json={**body, "current_memory_ids": [str(mid)]}
+    )
+    assert second.status_code == 200
+    async with memory_session_factory() as session:
+        rows = (
+            await session.execute(
+                select(InjectionEvent.actor_class, InjectionEvent.outcome)
+                .where(InjectionEvent.memory_id == mid)
+                .order_by(InjectionEvent.ts)
+            )
+        ).all()
+    assert rows == [("passive", "auto_entered"), ("passive", "kept")]
+    for wrong in [dict(thread_id=str(uuid4())), dict(agent_id="harness", thread_id=str(uuid4()))]:
+        assert (
+            await memory_client.post("/v1/inject/prepare", json={**body, **wrong})
+        ).status_code in (409, 422)
+
+
+async def test_absolute_location_is_normalized_before_scoring(
+    memory_client, memory_session_factory, embedding_provider
+):
+    """ADR-010 and Memory issue 174 require absolute cwd input to survive a matching candidate."""
+    await _insert_memory(
+        memory_session_factory,
+        memory_id=uuid4(),
+        label="Alpha",
+        body="alpha",
+        embedding=basis_vector(0),
+        project_key="alpha",
+        origin_path="src",
+    )
+    embedding_provider.set("alpha", basis_vector(0))
+    body = _prepare_body(prompt="alpha", location_path="/work/alpha/src")
+    assert (await memory_client.post("/v1/inject/prepare", json=body)).status_code == 200
+    for invalid in [dict(current_location="/different"), dict(location_path="../outside")]:
+        assert (
+            await memory_client.post("/v1/inject/prepare", json={**body, **invalid})
+        ).status_code == 422

@@ -32,7 +32,7 @@ from spine.embeddings import (
     EmbeddingReceiptContext,
     embed_one,
 )
-from spine.ids import mint_ulid
+from spine.ids import conversation_id, mint_ulid
 from spine.inject.renderer import render_final_block
 from spine.inject.scorer import (
     ScoredCandidate,
@@ -66,6 +66,7 @@ class PrepareCommand:
     machine_id: str
     principal_id: str
     project_key: str | None
+    external_session_id: str | None = None
     location_path: str | None = None
     current_location: str | None = None
     agent_kind: str
@@ -106,6 +107,14 @@ class _RetryTransaction(RuntimeError):
 
 
 def _validate_command(command: PrepareCommand) -> None:
+    if command.external_session_id is not None and (
+        command.agent_id == "harness"
+        or not command.agent_id.strip()
+        or not command.external_session_id.strip()
+        or command.thread_id
+        != conversation_id(command.principal_id, command.agent_id, command.external_session_id)
+    ):
+        raise InvalidRescoreStateError("external session does not identify this thread")
     current = set(command.current_memory_ids)
     confirmed = set(command.confirmed_memory_ids)
     excluded = set(command.excluded_memory_ids)
@@ -399,7 +408,11 @@ async def _stamp_thread(
         .one_or_none()
     )
     if inserted is not None:
-        if command.mode == "autonomous" and not await _is_memory_run(session, command):
+        if (
+            command.mode == "autonomous"
+            and command.external_session_id is None
+            and not await _is_memory_run(session, command)
+        ):
             raise InvalidRescoreStateError("autonomous mode requires an already prepared thread")
         return
 

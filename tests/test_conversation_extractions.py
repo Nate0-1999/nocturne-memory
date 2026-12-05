@@ -81,20 +81,24 @@ async def test_concurrent_close_and_idle_resume_one_prepared_review(
     assert drawn["source_message_ids"] == ["a1"] and drawn["outcome"]["status"] == "admitted"
 
 
+@pytest.mark.parametrize("host", ["harness", "another-editor"])
 async def test_idle_extracts_the_stored_message_tail_once_even_after_new_journal_events(
-    memory_client, memory_app
+    memory_client, memory_app, host
 ):
     """A-033 and A-057 let Memory learn from an abandoned, backed-up conversation."""
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4
 
     from spine.extraction.idle import sweep
+    from spine.ids import conversation_id
 
-    thread = str(uuid4())
+    session_id = str(uuid4()) if host == "harness" else "editor-session"
+    thread = str(conversation_id("local", host, session_id))
     old = datetime.now(UTC) - timedelta(days=2)
     messages = [
         dict(
             record_type="message",
+            **({} if host == "harness" else dict(host=host, session_id=session_id)),
             captured_at=old.isoformat(),
             tail_message_id="a1",
             message=dict(message_id="a1", role="assistant", content="The notebook is copper."),
@@ -114,7 +118,7 @@ async def test_idle_extracts_the_stored_message_tail_once_even_after_new_journal
     await sweep(extractor)
     closed = await memory_client.post(
         "/v1/conversation-extractions",
-        json=dict(principal_id="local", host="harness", thread=thread, reason="close"),
+        json=dict(principal_id="local", host=host, thread=session_id, reason="close"),
     )
     assert closed.json()["already_extracted"] and closed.json()["working_summary"] == "Copper"
     [call] = extractor.provider.calls
@@ -758,3 +762,108 @@ async def test_bad_candidate_is_isolated_from_other_cards(
     assert [
         fact["body"] for fact in res.json()["facts"] if fact["outcome"]["status"] == "admitted"
     ] == [body]
+
+
+@pytest.mark.parametrize("close_word", ["closeword", None])
+async def test_late_compaction_and_replayed_close_partition_the_backed_up_exchange(
+    memory_client, memory_app, tmp_path, monkeypatch, close_word
+):
+    """ADR-016 and A-057 preserve both spans when close succeeds before a failed cut retries."""
+    import json
+    from contextlib import closing
+
+    from spine.extraction.idle import sweep
+    from spine.host_capture import drain
+    from spine.host_hook import Hook, dispatch
+
+    monkeypatch.setenv("SPINE_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("SPINE_TOKEN", "scratch")
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
+    monkeypatch.setattr("spine.host_capture.wake", lambda *_: None)
+    transcript = tmp_path / "rollout"
+    event = dict(session_id="late", cwd=str(tmp_path), transcript_path=str(transcript))
+    records, cuts = [], []
+
+    def request(path, body, timeout):
+        if path == "/v1/transcripts":
+            records.extend(body["records"])
+        elif path.endswith("extractions"):
+            cuts.append(body)
+            if body["reason"] == "compaction" and len(cuts) == 1:
+                raise ConnectionError("unavailable before extraction")
+
+    hook = Hook("codex", "late")
+    hook.request = request
+    with closing(hook.db):
+        for name, word in [("PreCompact", "cutword"), ("SessionEnd", close_word)]:
+            if word is None:
+                dispatch("codex", dict(event, hook_event_name=name), 3)
+                continue
+            with transcript.open("a") as stream:
+                print(
+                    json.dumps(
+                        dict(
+                            type="response_item",
+                            timestamp="2026-01-01T00:00:00Z",
+                            payload=dict(type="message", role="user", content=word, id=word),
+                        )
+                    ),
+                    file=stream,
+                )
+            dispatch("codex", dict(event, hook_event_name=name), 3)
+        drain(hook, "", -1)
+        drain(hook, "", -1)
+    cut, close, retry = cuts
+    assert cut == retry and close["reason"] == "close"
+    appended = await memory_client.post(
+        "/v1/transcripts", json=dict(principal_id="local", records=records)
+    )
+    assert appended.is_success, appended.text
+    extractor = memory_app.state.extractor
+    extractor.provider = ScriptedExtractor(
+        *[dict(working_summary="summary", open_loops=[], candidates=[])] * 2
+    )
+    for index, body in enumerate([close, retry, close, cut]):
+        result = await memory_client.post("/v1/conversation-extractions", json=body)
+        assert result.is_success, result.text
+        assert result.json()["already_extracted"] == (index >= 2 or (index == 1 and not close_word))
+        if index == 0:
+            await sweep(extractor)
+    prompts = [call[-1]["content"] for call in extractor.provider.calls]
+    assert len(prompts) == (2 if close_word else 1)
+    assert "cutword" in prompts[-1] and "closeword" not in prompts[-1]
+    if close_word:
+        assert close_word in prompts[0] and "cutword" not in prompts[0]
+
+
+@pytest.mark.parametrize("first,second", [("compaction", "close"), ("close", "compaction")])
+async def test_sequential_online_boundaries_extract_one_span(
+    memory_app, memory_client, first, second
+):
+    """A-057 keeps successive host boundaries at a completed tail from repeating model work."""
+    from datetime import UTC, datetime
+
+    from spine.ids import conversation_id
+
+    host, session = "codex", "online"
+    thread = str(conversation_id("local", host, session))
+    marker = dict(record_type="host_extraction_boundary", tail_message_id="word")
+    rows = [message("word", None, datetime.now(UTC)), dict(marker, reason=first, after=None)]
+    provider = ScriptedExtractor(
+        *[dict(working_summary="one span", open_loops=[], candidates=[])] * 2
+    )
+    memory_app.state.extractor.provider = provider
+    for reason in (first, second):
+        await backup(memory_client, thread, rows)
+        result = await memory_client.post(
+            "/v1/conversation-extractions",
+            json=dict(principal_id="local", host=host, thread=session, tail="word", reason=reason),
+        )
+        assert result.is_success, result.text
+        rows.extend(
+            [
+                dict(record_type="extraction", tail_message_id="word"),
+                dict(marker, reason=second, after="word"),
+            ]
+        )
+    assert len(provider.calls) == 1

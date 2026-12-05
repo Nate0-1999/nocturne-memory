@@ -1,12 +1,12 @@
 """A segment from a host, or a reference to a stored conversation."""
 
-import json
 from typing import Any, Literal
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from pydantic import Field, model_validator
 
 from spine.contracts import ContractModel
+from spine.ids import conversation_id
 from spine.queue.contracts import ExtractionResponse
 
 
@@ -44,9 +44,7 @@ class ConversationExtraction(ContractModel):
 
     @property
     def thread_id(self) -> UUID:
-        if self.host == "harness":
-            return UUID(self.thread)
-        return uuid5(NAMESPACE_URL, json.dumps([self.principal_id, self.host, self.thread]))
+        return conversation_id(self.principal_id, self.host, self.thread)
 
 
 class ConversationResult(ExtractionResponse):
