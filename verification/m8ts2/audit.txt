@@ -1,0 +1,4 @@
+M8TS2 · Memory integration receipt · gate audit 2026-12-05
+The gate used Memory b00c5867 with Harness fb691763, built by build_train.sh and installed in a fresh scratch home. Native T3 was the pinned dependency. With a real model, /remember in conversation A saved a memory. Fresh “No project” conversation B opened the in-module memory review with that memory, then answered using it.
+recall-review.png is the builder’s installed-wheel capture of that review on its independent local run. Memory code and its API are unchanged. The project and location mapping is in Harness.
+Combined audit: osimos-garden/reports/395-M8TS.md
