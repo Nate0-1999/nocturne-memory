@@ -1,6 +1,6 @@
 osimos-memory installed-wheel smoke passed
 osimos-harness installed-wheel smoke passed
-67cea6be07447c30e2ca8161b20aa30c7cdb4f1fcd158484dea864400f3bfdec  harness/dist/osimos_harness-0.1.998-py3-none-any.whl
-e5cd0e983701e303c365ec2a70fef921a0ae4fcc8e319a96bd14482596090246  harness/dist/osimos_harness-0.1.998.tar.gz
+2163a34e6c4730b010d2fa58c1a2a196ab788c216ba419b589128e1887c0cde2  harness/dist/osimos_harness-0.1.998-py3-none-any.whl
+4f31bb84d92bae36833ace2152645d0ab183e93496448a129f3dc735167557f6  harness/dist/osimos_harness-0.1.998.tar.gz
 50167dc489b0f55176966a641a3eb70ce779a93245ccd48bedc457e57cce3ba5  spine/dist/osimos_memory-0.1.998-py3-none-any.whl
 909e60bb21f68abb582ca1c1c17aba3008cb7788419cdab76420f37ef6070372  spine/dist/osimos_memory-0.1.998.tar.gz
