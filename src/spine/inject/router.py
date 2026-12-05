@@ -10,6 +10,8 @@ from spine.contracts import (
     CommitResponse,
     ContractRequest,
     FeedbackResponse,
+    InjectionAnswer,
+    InjectionAnswerResult,
     InjectionEventAnnotationsRequest,
     InjectionEventAnnotationsResponse,
     PrepareResponse,
@@ -25,6 +27,7 @@ from spine.inject.annotations import (
 from spine.inject.decisions import (
     CommitCommand,
     DecisionService,
+    DecisionStateError,
     FeedbackCommand,
     InjectionNotFoundError,
     InvalidCommitChoicesError,
@@ -141,6 +144,7 @@ class FeedbackRequest(ContractRequest):
     injection_id: UUID
     memory_id: UUID
     signal: Literal["mid_thread_removed", "mid_thread_added", "cited"]
+    principal_id: str | None = None
 
 
 @router.post(
@@ -189,6 +193,7 @@ async def prepare(
                 excluded_memory_ids=tuple(body.excluded_memory_ids),
             )
         )
+        _learner_worker(request).notify()
         return result
     except ThreadAlreadyPreparedError:
         return _conflict(
@@ -237,6 +242,7 @@ async def commit(
                 added_back=tuple(body.added_back),
             )
         )
+        _learner_worker(request).notify()
         return result
     except InjectionNotFoundError as error:
         return _decision_problem(request, 404, "Not Found", str(error))
@@ -247,9 +253,27 @@ async def commit(
 
 
 @router.post(
+    "/v1/inject/answer", response_model=InjectionAnswerResult, responses=DECISION_RESPONSES
+)
+async def answer(
+    body: InjectionAnswer, request: Request
+) -> InjectionAnswerResult | ProblemJSONResponse:
+    try:
+        result = await _decision_service(request).answer(body)
+    except InjectionNotFoundError as error:
+        return _decision_problem(request, 404, "Not Found", str(error))
+    except (DecisionStateError, OutcomeConflictError) as error:
+        return _decision_problem(request, 409, "Conflict", str(error))
+    except InvalidCommitChoicesError as error:
+        return _decision_problem(request, 422, "Unprocessable Content", str(error))
+    _learner_worker(request).notify()
+    return result
+
+
+@router.post(
     "/v1/feedback",
     response_model=FeedbackResponse,
-    responses=DECISION_RESPONSES,
+    responses=DECISION_RESPONSES | {503: problem_openapi("Embedding provider unavailable")},
 )
 async def feedback(
     body: FeedbackRequest,
@@ -261,12 +285,20 @@ async def feedback(
                 injection_id=body.injection_id,
                 memory_id=body.memory_id,
                 signal=body.signal,
+                principal_id=body.principal_id,
             )
         )
+        _learner_worker(request).notify()
         return result
+    except EmbeddingProviderError:
+        return _decision_problem(
+            request, 503, "Service Unavailable", "Memory could not embed the saved prompt."
+        )
+    except (InvalidCommitChoicesError, InvalidRescoreStateError) as error:
+        return _decision_problem(request, 422, "Unprocessable Content", str(error))
     except InjectionNotFoundError as error:
         return _decision_problem(request, 404, "Not Found", str(error))
-    except OutcomeConflictError as error:
+    except (DecisionStateError, OutcomeConflictError) as error:
         return _decision_problem(request, 409, "Conflict", str(error))
 
 

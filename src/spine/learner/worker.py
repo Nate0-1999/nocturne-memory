@@ -55,6 +55,7 @@ class LearnerWorker:
                 self._pending_trigger = None
                 if trigger is not None:
                     await self._service.compact(trigger)
+                await self._service.retrain_if_due()
             except Exception:
                 logger.exception("Background Chrysopoeia retrain failed")
 

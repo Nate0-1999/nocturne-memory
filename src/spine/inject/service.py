@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from spine.contracts import MemoryAllocation, MemoryFeatures, PrepareResponse, ScoredMemoryCard
 from spine.db.memory import write_injection_stats
 from spine.db.models import (
+    ExtractionReceipt,
     InjectionEvent,
     MemoryRevision,
     MemoryUnit,
@@ -45,6 +46,17 @@ from spine.inject.scorer import (
 _EMBEDDING_DIMENSIONS = 1536
 _FTS_CANDIDATE_POOL = 50
 _MAX_TRANSACTION_ATTEMPTS = 3
+# Extraction candidate keys require a nonempty principal. Empty prepare receipts
+# use the remaining partition and keep the real turn identity in the result.
+_EMPTY_RECEIPT_NAMESPACE = ""
+_EMPTY_PREPARE = "inject/prepare:empty"
+
+
+async def empty_prepare_receipt(session: AsyncSession, injection_id: UUID) -> dict[str, str] | None:
+    receipt = await session.get(ExtractionReceipt, (_EMPTY_RECEIPT_NAMESPACE, injection_id))
+    return (
+        receipt.result if receipt is not None and receipt.request_hash == _EMPTY_PREPARE else None
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -131,11 +143,8 @@ class PrepareService:
         self._session_factory = session_factory
         self._embedding_provider = embedding_provider
 
-    async def preview_scores(
-        self, command: PrepareCommand, memory_ids: Sequence[UUID]
-    ) -> dict[str, float]:
-        """M3MP: score visible owned memories without injection or learning events."""
-        embedding = await embed_one(
+    async def _embed_prompt(self, command: PrepareCommand) -> Sequence[float]:
+        return await embed_one(
             self._embedding_provider,
             command.prompt,
             expected_dimensions=_EMBEDDING_DIMENSIONS,
@@ -146,13 +155,12 @@ class PrepareService:
                 thread_id=command.thread_id,
             ),
         )
-        unit, revision = MemoryUnit.__table__, MemoryRevision.__table__
-        edits = (
-            select(revision.c.memory_id, func.max(revision.c.ts).label("last_human_edit_at"))
-            .where(revision.c.editor == "user")
-            .group_by(revision.c.memory_id)
-            .subquery()
-        )
+
+    async def preview_scores(
+        self, command: PrepareCommand, memory_ids: Sequence[UUID]
+    ) -> dict[str, float]:
+        """M3MP: score visible owned memories without injection or learning events."""
+        embedding = await self._embed_prompt(command)
         async with self._session_factory() as session:
             async with session.begin():
                 await session.execute(
@@ -160,56 +168,111 @@ class PrepareService:
                 )
                 now = await session.scalar(select(func.clock_timestamp()))
                 config = await _active_scorer_config(session)
-                rows = (
-                    (
-                        await session.execute(
-                            select(*unit.c, edits.c.last_human_edit_at)
-                            .select_from(unit.outerjoin(edits, edits.c.memory_id == unit.c.id))
-                            .where(
-                                unit.c.principal_id == command.principal_id,
-                                unit.c.id.in_(memory_ids),
-                                unit.c.status == "active",
-                            )
-                        )
-                    )
-                    .mappings()
-                    .all()
+                items = await _score_members(
+                    session, command, memory_ids, embedding, now, config, "panel"
                 )
-        candidates = [_candidate_from_row(row, pool_sources=("panel",)) for row in rows]
-        selection = score_and_select(
-            prompt=command.prompt,
-            query_embedding=embedding,
-            snapshot_ts=now,
-            thread_project_key=command.project_key,
-            thread_id=command.thread_id,
-            location_path=command.location_path,
-            current_location=command.current_location,
-            pinned_candidates=[item for item in candidates if item.pin],
-            regular_candidates=[item for item in candidates if not item.pin],
-            model_context_tokens=command.model_context_tokens,
-            config=config,
+        return {str(item.candidate.memory_id): item.score for item in items}
+
+    async def embed_missed_member(
+        self, injection_id: UUID, memory_id: UUID, principal_id: str | None
+    ) -> tuple[PrepareCommand, ScorerConfig, Sequence[float]] | None:
+        """Recover the original turn and release its read transaction before embedding."""
+        event = InjectionEvent.__table__
+        # Prefer the member itself. A replay needs no provider call.
+        source_query = (
+            select(event)
+            .where(event.c.injection_id == injection_id)
+            .order_by(
+                (event.c.memory_id == memory_id).desc(), event.c.rank, event.c.memory_id, event.c.id
+            )
+            .limit(1)
         )
-        return {
-            str(item.candidate.memory_id): item.score
-            for item in (*selection.injected, *selection.unselected)
-        }
+        async with self._session_factory() as session:
+            source = (await session.execute(source_query)).mappings().first()
+            if source is None or source["memory_id"] == memory_id:
+                return None
+            if principal_id is not None and principal_id != source["principal_id"]:
+                return None
+            stored = await session.get(DatabaseScorerConfig, source["scorer_version"])
+            if stored is None:
+                return None
+            config = ScorerConfig.from_mappings(
+                version=stored.version, weights=stored.weights, params=stored.params
+            )
+        frozen = source["features"]
+        location = frozen.get("_location")
+        allocation = frozen.get("_prepare")
+        if (
+            not (source.get("prompt_text") or "").strip()
+            or not isinstance(location, Mapping)
+            or not {"cwd", "where"}.issubset(location)
+            or not isinstance(allocation, Mapping)
+            or not (MemoryAllocation.model_fields.keys() | {"model_context_tokens"})
+            <= allocation.keys()
+        ):
+            return None
+        command = PrepareCommand(
+            thread_id=source["thread_id"],
+            agent_id=source["agent_id"],
+            machine_id=source["machine_id"],
+            principal_id=source["principal_id"],
+            project_key=source["project_key"],
+            agent_kind=source["agent_kind"],
+            location_path=location["cwd"],
+            current_location=location["where"],
+            prompt=source["prompt_text"],
+            model_context_tokens=allocation["model_context_tokens"],
+        )
+        return command, config, await self._embed_prompt(command)
+
+    async def record_missed_member(
+        self,
+        session: AsyncSession,
+        source: Mapping[str, Any],
+        memory_id: UUID,
+        rank: int,
+        embedded: tuple[PrepareCommand, ScorerConfig, Sequence[float]],
+    ) -> None:
+        """Score the active head after the caller rechecks membership under the batch lock."""
+        command, config, embedding = embedded
+        items = await _score_members(
+            session,
+            command,
+            [memory_id],
+            embedding,
+            source["ts"],
+            config,
+            "feedback",
+        )
+        if not items:
+            raise InvalidRescoreStateError(
+                "The added memory must be an active memory of this principal."
+            )
+        values = _event_values(
+            command=command,
+            snapshot_ts=source["ts"],
+            injection_id=source["injection_id"],
+            scorer_version=config.version,
+            item=replace(items[0], rank=rank),
+            shown_as="near_miss",
+            actor_class="human",
+            outcome="mid_thread_added",
+            allocation=MemoryAllocation.model_validate(
+                {
+                    k: v
+                    for k, v in source["features"]["_prepare"].items()
+                    if k != "model_context_tokens"
+                }
+            ),
+        )
+        await session.execute(insert(InjectionEvent).values(**values))
 
     async def prepare(self, command: PrepareCommand) -> PrepareResponse:
         """Embed a prompt, freeze one thread snapshot, score, and log atomically."""
 
         _validate_command(command)
 
-        query_embedding = await embed_one(
-            self._embedding_provider,
-            command.prompt,
-            expected_dimensions=_EMBEDDING_DIMENSIONS,
-            receipt_context=EmbeddingReceiptContext(
-                principal_id=command.principal_id,
-                machine_id=command.machine_id,
-                origin_agent=command.agent_id,
-                thread_id=command.thread_id,
-            ),
-        )
+        query_embedding = await self._embed_prompt(command)
 
         for attempt in range(_MAX_TRANSACTION_ATTEMPTS):
             try:
@@ -577,6 +640,50 @@ async def _load_candidates(
     )
 
 
+async def _score_members(
+    session: AsyncSession,
+    command: PrepareCommand,
+    memory_ids: Sequence[UUID],
+    embedding: Sequence[float],
+    snapshot_ts: datetime,
+    config: ScorerConfig,
+    source: str,
+) -> tuple[ScoredCandidate, ...]:
+    unit, revision = MemoryUnit.__table__, MemoryRevision.__table__
+    edits = (
+        select(revision.c.memory_id, func.max(revision.c.ts).label("last_human_edit_at"))
+        .where(revision.c.editor == "user")
+        .group_by(revision.c.memory_id)
+        .subquery()
+    )
+    rows = (
+        await session.execute(
+            select(*unit.c, edits.c.last_human_edit_at)
+            .select_from(unit.outerjoin(edits, edits.c.memory_id == unit.c.id))
+            .where(
+                unit.c.principal_id == command.principal_id,
+                unit.c.id.in_(memory_ids),
+                unit.c.status == "active",
+            )
+        )
+    ).mappings()
+    candidates = [_candidate_from_row(row, pool_sources=(source,)) for row in rows]
+    selection = score_and_select(
+        prompt=command.prompt,
+        query_embedding=embedding,
+        snapshot_ts=snapshot_ts,
+        thread_project_key=command.project_key,
+        thread_id=command.thread_id,
+        location_path=command.location_path,
+        current_location=command.current_location,
+        pinned_candidates=[item for item in candidates if item.pin],
+        regular_candidates=[item for item in candidates if not item.pin],
+        model_context_tokens=command.model_context_tokens,
+        config=config,
+    )
+    return (*selection.injected, *selection.unselected)
+
+
 def _candidate_from_row(
     row: Mapping[str, Any],
     *,
@@ -686,6 +793,19 @@ async def _insert_events(
             )
     if values:
         await session.execute(insert(InjectionEvent.__table__), values)
+    else:
+        session.add(
+            ExtractionReceipt(
+                principal_id=_EMPTY_RECEIPT_NAMESPACE,
+                candidate_id=injection_id,
+                request_hash=_EMPTY_PREPARE,
+                result={
+                    "principal_id": command.principal_id,
+                    "machine_id": command.machine_id,
+                    "thread_id": str(command.thread_id),
+                },
+            )
+        )
     return values
 
 

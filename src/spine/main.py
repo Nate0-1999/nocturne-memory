@@ -190,7 +190,7 @@ def create_app(
     curator_worker_enabled = configured_key is not None
     symphony_service = SymphonyService(session_factory, memory_service, queue_service)
     prepare_service = PrepareService(session_factory, embedding_provider)
-    decision_service = DecisionService(session_factory)
+    decision_service = DecisionService(session_factory, prepare_service)
     injection_event_annotation_service = InjectionEventAnnotationService(session_factory)
     spend_view_refresher = SpendViewRefresher(
         session_factory,

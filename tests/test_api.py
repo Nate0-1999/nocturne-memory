@@ -39,6 +39,7 @@ SPINE_ROUTES = {
     ("POST", "/v1/compaction-backtest"),
     ("POST", "/v1/inject/prepare"),
     ("POST", "/v1/inject/commit"),
+    ("POST", "/v1/inject/answer"),
     ("POST", "/v1/feedback"),
     ("POST", "/v1/injection-event-annotations"),
     ("POST", "/v1/memories"),

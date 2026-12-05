@@ -19,16 +19,20 @@ class _RecordingService:
     async def run_pending_jobs(self) -> None:
         pass
 
+    async def retrain_if_due(self) -> None:
+        await self.calls.put(None)
 
-async def test_worker_waits_for_real_compaction_instead_of_startup_or_stride() -> None:
-    """SPEC D.2 144/153: no optimization before a main-thread compaction event."""
+
+async def test_worker_checks_durable_signals_and_keeps_compaction_trigger() -> None:
+    """A-051: check persisted work on restart and wake, and honor an explicit compaction."""
 
     service = _RecordingService()
     worker = LearnerWorker(service)  # type: ignore[arg-type]
 
     worker.start()
-    await asyncio.sleep(0)
-    assert service.calls.empty()
+    assert await asyncio.wait_for(service.calls.get(), timeout=1) is None
+    worker.notify()
+    assert await asyncio.wait_for(service.calls.get(), timeout=1) is None
     trigger = OptimizationTrigger(event_uid="work-event", thread_id=UUID(int=4))
     worker.notify(trigger)
     assert await asyncio.wait_for(service.calls.get(), timeout=1.0) == trigger

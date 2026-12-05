@@ -116,8 +116,8 @@ async def memory_session_factory(
     engine = create_async_engine(migrated_database_url)
     session_factory = make_session_factory(engine)
     truncate = text(
-        "TRUNCATE conversation_extraction, extractor_model_policy, retrain_progress, "
-        "retrain_job, curator_model_policy, workflow_run, workflow_job, "
+        "TRUNCATE conversation_extraction, extraction_receipt, extractor_model_policy, "
+        "retrain_progress, retrain_job, curator_model_policy, workflow_run, workflow_job, "
         "curator_progress, creation_outcome, "
         "curator_action, curator_verdict, curator_finding, curator_run, "
         "curator_trigger_state, transcript_record, optimization_run_adoption, "
@@ -166,10 +166,12 @@ async def memory_session_factory(
 async def memory_app(
     memory_session_factory: async_sessionmaker[AsyncSession],
     embedding_provider: ScriptedEmbeddingProvider,
+    request: pytest.FixtureRequest,
 ) -> FastAPI:
     settings = Settings(
         database_url="postgresql+asyncpg://unused:unused@localhost/unused",
         token=TOKEN,
+        **getattr(request, "param", {}),
     )
     return create_app(
         settings,
