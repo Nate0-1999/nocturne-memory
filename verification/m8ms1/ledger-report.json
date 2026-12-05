@@ -7,7 +7,7 @@
     {
       "repo": "spine",
       "base": "1ab1e567f977bf1a1fd7d8585975290c6d046ee7",
-      "head": "198ae300bada51424639e344ad178d44d89b5b4e"
+      "head": "8fe906c2fcb98ceb6ba5f246887561e92da5d2b1"
     }
   ],
   "unmapped": {
@@ -27,11 +27,11 @@
     "spine/tests/test_db.py": "Regression or fixture for the existing conversation, review, migration or client contract. This file runs only in verification.",
     "spine/tests/test_m2n_migrations.py": "Regression or fixture for the existing conversation, review, migration or client contract. This file runs only in verification.",
     "spine/tests/test_migration.py": "Regression or fixture for the existing conversation, review, migration or client contract. This file runs only in verification.",
-    "spine/verification/m8ms1/FL-164.txt": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
-    "spine/verification/m8ms1/FL-169.txt": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
-    "spine/verification/m8ms1/FL-169.png": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
-    "spine/verification/m8ms1/SHA256SUMS": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
     "spine/verification/m8ms1/FL-164.png": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
+    "spine/verification/m8ms1/FL-164.txt": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
+    "spine/verification/m8ms1/FL-169.png": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
+    "spine/verification/m8ms1/FL-169.txt": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
+    "spine/verification/m8ms1/SHA256SUMS": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path.",
     "spine/verification/m8ms1/ledger-report.json": "Packet fixture, capture or coverage evidence. No runtime feature is added by this path."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
