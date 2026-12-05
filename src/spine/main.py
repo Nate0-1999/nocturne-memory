@@ -268,9 +268,9 @@ def create_app(
             idle_task.cancel()
             with suppress(asyncio.CancelledError):
                 await idle_task
+            await learner_worker.stop()
             if extractor_provider:
                 await extractor_provider.aclose()
-            await learner_worker.stop()
             if curator_worker_enabled:
                 await curator_worker.stop()
             if owned_engine is not None:

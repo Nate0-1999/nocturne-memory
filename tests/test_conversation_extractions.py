@@ -651,6 +651,8 @@ async def test_no_endpoints_retries_the_configured_model_once(
     embedding_provider.set(body, basis_vector(0))
 
     def respond(req):
+        if req.method == "GET":
+            return httpx.Response(200, json={"data": []})
         data = json.loads(req.content)
         calls.append(data["model"])
         assert data["provider"]["require_parameters"]
