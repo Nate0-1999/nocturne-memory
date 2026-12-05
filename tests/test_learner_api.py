@@ -10,7 +10,7 @@ from uuid import UUID
 import pytest
 from conftest import ACTIVE_SCORER_VERSION, TOKEN, ScriptedEmbeddingProvider, basis_vector
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -699,12 +699,14 @@ async def test_real_compaction_worker_persists_background_inactive_winner(
         assert completed.empty()
         await _insert_gate(memory_session_factory, gate=33)
         await _insert_gate(memory_session_factory, gate=34)
-        worker.notify(OptimizationTrigger(event_uid="compaction-event", thread_id=UUID(int=33)))
-        await asyncio.wait_for(completed.get(), timeout=2)
+        for _ in range(2):
+            worker.notify(OptimizationTrigger(event_uid="compaction-event", thread_id=UUID(int=33)))
+            await asyncio.wait_for(completed.get(), timeout=2)
     finally:
         await worker.stop()
 
     async with memory_session_factory() as session:
+        assert await session.scalar(select(func.count()).select_from(LearnerRun)) == 1
         run = await session.scalar(select(LearnerRun).where(LearnerRun.trigger == "background"))
     assert run is not None
     assert run.result == "proposed"

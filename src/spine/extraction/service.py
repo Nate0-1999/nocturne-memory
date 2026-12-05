@@ -62,9 +62,20 @@ class ConversationExtractor:
         parents = {}
         captured = {}
         tail = extracted = project = location = None
+        after = last_cut = None
+        requested_tail = body.tail if body.host != "harness" and body.reason != "idle" else None
         for line in lines:
             row = json.loads(line)
             kind = row.get("record_type")
+            if kind == "host_extraction_boundary" and body.host != "harness":
+                last_cut = row["tail_message_id"]
+                if last_cut == tail and row["reason"] == body.reason:
+                    after = row["after"]
+                continue
+            if requested_tail and requested_tail == tail:
+                # Keep the snapshot frozen but read later markers for this tail.
+                # A completed extraction can append a receipt between two cuts.
+                continue
             if kind == "message":
                 message = row.get("message", {})
                 if mid := message.get("message_id"):
@@ -81,6 +92,7 @@ class ConversationExtractor:
                         events=message.get("events"),
                     )
                     tail = row.get("tail_message_id") or mid
+                    after = last_cut
             elif kind == "extraction":
                 extracted = row.get("tail_message_id")
             elif kind in {"rewind", "unstarted_run"}:
@@ -93,7 +105,7 @@ class ConversationExtractor:
         branch = []
         cursor = tail
         visited = set()
-        while cursor is not None:
+        while cursor is not None and cursor != after:
             if cursor in visited or cursor not in messages:
                 raise ValueError("The stored conversation has an invalid message chain.")
             visited.add(cursor)
@@ -114,7 +126,8 @@ class ConversationExtractor:
 
     async def run(self, body: ConversationExtraction):
         extracted = None
-        if body.messages is None:
+        stored = body.messages is None
+        if stored:
             body, latest, extracted = await self.stored(body)
             if not body.tail:
                 return self.empty(body)
@@ -124,9 +137,13 @@ class ConversationExtractor:
                     return self.empty(body)
         tail = body.tail or (body.messages[-1].id if body.messages else None)
         body = body.model_copy(update={"tail": tail})
-        if not body.messages:
+        if not stored and not body.messages:
             return self.empty(body)
-        if self.provider is None and (extracted != tail or body.reason == "compaction"):
+        if (
+            body.messages
+            and self.provider is None
+            and (extracted != tail or body.reason == "compaction")
+        ):
             raise MemoryModelError("Memory extraction needs SPINE_OPENAI_API_KEY.")
         key = dict(
             principal_id=body.principal_id,
@@ -167,13 +184,15 @@ class ConversationExtractor:
         try:
             if extracted == tail and body.reason != "compaction":
                 result = await self.reopened(body, self.empty(body))
-                await self.save(key, "result", result.model_dump(mode="json"))
-                return result
-            prepared = claim.prepared
-            if prepared is None:
-                prepared = await self.prepare(body)
-                await self.save(key, "prepared", prepared)
-            result = await self.deliver(body, prepared)
+            elif not body.messages:
+                # Another capture owns the messages up to this same tail.
+                result = self.empty(body)
+            else:
+                prepared = claim.prepared
+                if prepared is None:
+                    prepared = await self.prepare(body)
+                    await self.save(key, "prepared", prepared)
+                result = await self.deliver(body, prepared)
             await self.save(key, "result", result.model_dump(mode="json"))
             return result
         finally:

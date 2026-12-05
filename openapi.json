@@ -3159,6 +3159,17 @@
             "title": "Excluded Memory Ids",
             "type": "array"
           },
+          "external_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Session Id"
+          },
           "location_path": {
             "anyOf": [
               {
@@ -3950,6 +3961,17 @@
             },
             "title": "Excluded Memory Ids",
             "type": "array"
+          },
+          "external_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Session Id"
           },
           "location_path": {
             "anyOf": [

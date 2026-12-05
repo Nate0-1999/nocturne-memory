@@ -1,10 +1,11 @@
 """HTTP boundary for the SPEC C.4 injection and feedback endpoints."""
 
+from pathlib import PurePosixPath
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from spine.contracts import (
     CommitResponse,
@@ -76,6 +77,7 @@ ANNOTATION_RESPONSES = ERROR_RESPONSES | {
 class PrepareRequest(ContractRequest):
     thread_id: UUID
     agent_id: str
+    external_session_id: str | None = None
     machine_id: str
     principal_id: str
     project_key: str | None = None
@@ -88,6 +90,34 @@ class PrepareRequest(ContractRequest):
     current_memory_ids: list[UUID] = Field(default_factory=list)
     confirmed_memory_ids: list[UUID] = Field(default_factory=list)
     excluded_memory_ids: list[UUID] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_locations(cls, values):
+        if not isinstance(values, dict):
+            return values
+        values = values.copy()
+        relative = values.get("location_path")
+        current = values.get("current_location")
+        if isinstance(current, str):
+            path = PurePosixPath(current)
+            if not path.is_absolute() or ".." in path.parts:
+                raise ValueError("current_location must be an absolute folder without '..'")
+            values["current_location"] = str(path)
+        if isinstance(relative, str):
+            path = PurePosixPath(relative)
+            if ".." in path.parts:
+                raise ValueError("location_path must not contain '..'")
+            if path.is_absolute():
+                if current is not None and str(path) != values["current_location"]:
+                    raise ValueError("absolute location_path and current_location disagree")
+                project = values.get("project_key")
+                root = PurePosixPath(project if isinstance(project, str) else ".")
+                values["current_location"] = str(path)
+                values["location_path"] = (
+                    str(path.relative_to(root)) if path.is_relative_to(root) else None
+                )
+        return values
 
 
 class RemovedMemory(ContractRequest):
@@ -179,6 +209,7 @@ async def prepare(
             PrepareCommand(
                 thread_id=body.thread_id,
                 agent_id=body.agent_id,
+                external_session_id=body.external_session_id,
                 machine_id=body.machine_id,
                 principal_id=body.principal_id,
                 project_key=body.project_key,

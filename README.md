@@ -20,3 +20,11 @@ generation remains proposed until the owner activates it.
 
 New users should start at the [Osimos quickstart](https://github.com/Nate0-1999/osimos-harness#local-quickstart)
 and install `osimos-harness`; they do not need to install this package separately.
+
+### Codex and Claude Code hooks
+
+Installing `osimos-memory` installs `osimos-memory-hook`. Run `osimos-memory-hook --print-config codex` and merge the printed hooks into `~/.codex/hooks.json`. For Claude Code, run `osimos-memory-hook --print-config claude-code` and merge them into `~/.claude/settings.json`. Each command prints the absolute executable path for this installation. In Codex, review and trust the five definitions once in `/hooks`, then restart the session.
+
+Start the host with `SPINE_URL` and `SPINE_TOKEN` set together, or use the selected Osimos profile’s private `env` file under `OSIMOS_HOME` (default `~/.osimos`). For an environment-only connection, set `PRINCIPAL_ID` and `MACHINE_ID` if they differ from `local` and the hostname. Hook settings contain no credentials.
+
+The first user prompt requests memories. On resume or after compaction, the hook restores the current block. The prompt deadline defaults to three seconds. Set `OSIMOS_HOOK_TIMEOUT_SECONDS` in the host environment to change it, up to four seconds within the host’s five-second timeout. `MODEL_CONTEXT_TOKENS` sets the window used for scoring (default 32,768). When Memory is unavailable, the prompt proceeds silently. Capture events queue private pending work under the Osimos home. The next hook for the same Memory connection and identity retries it, even from a new session. Claude Code’s snippet is verified with recorded-format fixtures.
