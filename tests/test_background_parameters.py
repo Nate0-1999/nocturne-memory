@@ -268,3 +268,33 @@ async def test_learner_uses_its_own_endpoint_and_key(monkeypatch, kind):
     finally:
         if isinstance(curator, OpenRouterBackgroundProvider):
             await curator.aclose()
+
+
+async def test_policy_catalog_keeps_its_credential_and_closes(monkeypatch):
+    """A-021: a non-pinned background role needs its authenticated broker catalog."""
+    requests = []
+    clients = []
+    client_type = httpx.AsyncClient
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(404)
+
+    def make_client(**kwargs):
+        client = client_type(transport=httpx.MockTransport(respond), **kwargs)
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr(httpx, "AsyncClient", make_client)
+    policy = AsyncMock()
+    policy.read.return_value = "max"
+    provider = OpenRouterBackgroundProvider(
+        api_key="fixture", model="openrouter:model", spend_service=AsyncMock(), policy=policy
+    )
+    try:
+        assert await provider.resolve_model("owner", mint_ulid()) == "model"
+    finally:
+        await provider.aclose()
+    assert {r.url.path for r in requests} == {"/api/v1/benchmarks", "/api/v1/models"}
+    assert all(r.headers.get("Authorization") == "Bearer fixture" for r in requests)
+    assert all(client.is_closed for client in clients)

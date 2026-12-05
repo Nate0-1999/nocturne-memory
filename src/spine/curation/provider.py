@@ -153,9 +153,7 @@ class OpenRouterBackgroundProvider:
         self._owns_client = client is None
         self._policy = policy
         self._static_model = configured_model(model, base_url)
-        self._catalog = OpenRouterCatalogClient(
-            api_key, base_url=base_url, http_client=self._client
-        )
+        self._catalog = OpenRouterCatalogClient(api_key, base_url=base_url, http_client=client)
         self._run_models: dict[tuple[str, str], str] = {}
 
     @property
