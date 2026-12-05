@@ -762,13 +762,15 @@ async def test_bad_candidate_is_isolated_from_other_cards(
     ] == [body]
 
 
+@pytest.mark.parametrize("close_word", ["closeword", None])
 async def test_late_compaction_and_replayed_close_partition_the_backed_up_exchange(
-    memory_client, memory_app, tmp_path, monkeypatch
+    memory_client, memory_app, tmp_path, monkeypatch, close_word
 ):
     """ADR-016 and A-057 preserve both spans when close succeeds before a failed cut retries."""
     import json
     from contextlib import closing
 
+    from spine.extraction.idle import sweep
     from spine.host_capture import drain
     from spine.host_hook import Hook, dispatch
 
@@ -791,7 +793,10 @@ async def test_late_compaction_and_replayed_close_partition_the_backed_up_exchan
     hook = Hook("codex", "late")
     hook.request = request
     with closing(hook.db):
-        for name, word in [("PreCompact", "cutword"), ("SessionEnd", "closeword")]:
+        for name, word in [("PreCompact", "cutword"), ("SessionEnd", close_word)]:
+            if word is None:
+                dispatch("codex", dict(event, hook_event_name=name), 3)
+                continue
             with transcript.open("a") as stream:
                 print(
                     json.dumps(
@@ -819,7 +824,11 @@ async def test_late_compaction_and_replayed_close_partition_the_backed_up_exchan
     for index, body in enumerate([close, retry, close, cut]):
         result = await memory_client.post("/v1/conversation-extractions", json=body)
         assert result.is_success, result.text
-        assert result.json()["already_extracted"] == (index >= 2)
-    first, second = [call[-1]["content"] for call in extractor.provider.calls]
-    assert "closeword" in first and "cutword" not in first
-    assert "cutword" in second and "closeword" not in second
+        assert result.json()["already_extracted"] == (index >= 2 or (index == 1 and not close_word))
+        if index == 0:
+            await sweep(extractor)
+    prompts = [call[-1]["content"] for call in extractor.provider.calls]
+    assert len(prompts) == (2 if close_word else 1)
+    assert "cutword" in prompts[-1] and "closeword" not in prompts[-1]
+    if close_word:
+        assert close_word in prompts[0] and "cutword" not in prompts[0]

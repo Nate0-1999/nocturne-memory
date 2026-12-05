@@ -38,25 +38,33 @@ async def sweep(extractor):
                 FROM records r JOIN cursors c USING (principal_id, thread_id)
                 WHERE r.row->>'record_type' = 'message' AND r.row->'message'->>'message_id' = c.tail
                 ORDER BY r.principal_id, r.thread_id, r.sequence DESC
+            ), cuts AS (
+                SELECT DISTINCT ON (principal_id, thread_id, row->>'tail_message_id')
+                    principal_id, thread_id, row->>'tail_message_id' AS tail,
+                    row->>'reason' AS reason
+                FROM records WHERE row->>'record_type' = 'host_extraction_boundary'
+                ORDER BY principal_id, thread_id, row->>'tail_message_id', sequence
             )
-            SELECT principal_id, thread_id, host, session_id FROM messages m
+            SELECT principal_id, thread_id, host, session_id, m.tail, COALESCE(c.reason,'idle')
+            FROM messages m LEFT JOIN cuts c USING (principal_id, thread_id, tail)
             WHERE captured::timestamptz <= :cutoff
               AND NOT EXISTS (SELECT 1 FROM conversation_extraction j
                 WHERE j.principal_id=m.principal_id AND j.host=m.host
                   AND j.thread=m.session_id
-                  AND j.scope='thread' AND j.tail=m.tail
+                  AND j.scope=CASE c.reason WHEN 'compaction' THEN 'compaction' ELSE 'thread' END
+                  AND j.tail=m.tail
                   AND j.result IS NOT NULL)
         """),
                 {"cutoff": cutoff},
             )
         ).all()
-    for principal, thread, host, session_id in due:
+    for principal, thread, host, session_id, tail, reason in due:
         try:
             if conversation_id(principal, host, session_id) != thread:
                 continue
             await extractor.run(
                 ConversationExtraction(
-                    principal_id=principal, host=host, thread=session_id, reason="idle"
+                    principal_id=principal, host=host, thread=session_id, reason=reason, tail=tail
                 )
             )
         except Exception:

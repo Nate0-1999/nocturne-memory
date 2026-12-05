@@ -125,7 +125,8 @@ class ConversationExtractor:
 
     async def run(self, body: ConversationExtraction):
         extracted = None
-        if body.messages is None:
+        stored = body.messages is None
+        if stored:
             body, latest, extracted = await self.stored(body)
             if not body.tail:
                 return self.empty(body)
@@ -135,9 +136,13 @@ class ConversationExtractor:
                     return self.empty(body)
         tail = body.tail or (body.messages[-1].id if body.messages else None)
         body = body.model_copy(update={"tail": tail})
-        if not body.messages:
+        if not stored and not body.messages:
             return self.empty(body)
-        if self.provider is None and (extracted != tail or body.reason == "compaction"):
+        if (
+            body.messages
+            and self.provider is None
+            and (extracted != tail or body.reason == "compaction")
+        ):
             raise MemoryModelError("Memory extraction needs SPINE_OPENAI_API_KEY.")
         key = dict(
             principal_id=body.principal_id,
@@ -178,13 +183,15 @@ class ConversationExtractor:
         try:
             if extracted == tail and body.reason != "compaction":
                 result = await self.reopened(body, self.empty(body))
-                await self.save(key, "result", result.model_dump(mode="json"))
-                return result
-            prepared = claim.prepared
-            if prepared is None:
-                prepared = await self.prepare(body)
-                await self.save(key, "prepared", prepared)
-            result = await self.deliver(body, prepared)
+            elif not body.messages:
+                # Another capture owns the messages up to this same tail.
+                result = self.empty(body)
+            else:
+                prepared = claim.prepared
+                if prepared is None:
+                    prepared = await self.prepare(body)
+                    await self.save(key, "prepared", prepared)
+                result = await self.deliver(body, prepared)
             await self.save(key, "result", result.model_dump(mode="json"))
             return result
         finally:
