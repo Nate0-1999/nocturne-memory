@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import OrderedDict
 
 from spine.learner.service import LearnerService, OptimizationTrigger
 
@@ -18,7 +19,7 @@ class LearnerWorker:
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
-        self._pending_trigger: OptimizationTrigger | None = None
+        self._pending_triggers: OrderedDict[OptimizationTrigger, None] = OrderedDict()
 
     def start(self) -> None:
         if self._task is not None:
@@ -31,7 +32,7 @@ class LearnerWorker:
         """Wake the singleton worker; no caller creates or awaits a learner task."""
 
         if trigger is not None:
-            self._pending_trigger = trigger
+            self._pending_triggers[trigger] = None
         self._wake.set()
 
     async def stop(self) -> None:
@@ -51,9 +52,10 @@ class LearnerWorker:
                 return
             try:
                 await self._service.run_pending_jobs()
-                trigger = self._pending_trigger
-                self._pending_trigger = None
-                if trigger is not None:
+                if self._pending_triggers:
+                    trigger, _ = self._pending_triggers.popitem(last=False)
+                    if self._pending_triggers:
+                        self._wake.set()
                     await self._service.compact(trigger)
                 await self._service.retrain_if_due()
             except Exception:

@@ -271,7 +271,7 @@ class LearnerService:
             optimization_trigger=optimization_trigger or OptimizationTrigger(event_uid=mint_ulid()),
         )
 
-    async def compact(self, trigger: OptimizationTrigger) -> RetrainResponse:
+    async def compact(self, trigger: OptimizationTrigger) -> RetrainResponse | None:
         """D.2 144/153: main-thread compaction replaces the interim signal stride."""
         return await self._retrain(
             trigger="background",
@@ -348,6 +348,16 @@ class LearnerService:
                     await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
                     job = await session.get(RetrainJob, job_id) if job_id else None
                     if job is not None and (job.result is not None or job.error is not None):
+                        return None
+                    if optimization_trigger.thread_id is not None and await session.scalar(
+                        select(OptimizationRun.run_uid)
+                        .where(
+                            OptimizationRun.loop == "injection_scoring",
+                            OptimizationRun.trigger_thread_id == optimization_trigger.thread_id,
+                            OptimizationRun.trigger_event_uid == optimization_trigger.event_uid,
+                        )
+                        .limit(1)
+                    ):
                         return None
                     started_at = await _database_clock(session)
                     result = await self._retrain_in_snapshot(

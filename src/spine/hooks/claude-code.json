@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "osimos-memory-hook claude-code", "timeout": 5}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "osimos-memory-hook claude-code", "timeout": 5}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "osimos-memory-hook claude-code", "timeout": 5}]}],
+    "PreCompact": [{"hooks": [{"type": "command", "command": "osimos-memory-hook claude-code", "timeout": 5}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "osimos-memory-hook claude-code", "timeout": 5}]}]
+  }
+}

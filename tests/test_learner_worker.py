@@ -34,8 +34,12 @@ async def test_worker_checks_durable_signals_and_keeps_compaction_trigger() -> N
     worker.notify()
     assert await asyncio.wait_for(service.calls.get(), timeout=1) is None
     trigger = OptimizationTrigger(event_uid="work-event", thread_id=UUID(int=4))
+    following = OptimizationTrigger(event_uid="next-cut", thread_id=UUID(int=5))
     worker.notify(trigger)
+    worker.notify(trigger)
+    worker.notify(following)
     assert await asyncio.wait_for(service.calls.get(), timeout=1.0) == trigger
+    assert await asyncio.wait_for(service.calls.get(), timeout=1.0) == following
     await worker.stop()
 
 

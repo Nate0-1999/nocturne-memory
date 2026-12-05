@@ -81,6 +81,9 @@ class ConversationExtractor:
                         events=message.get("events"),
                     )
                     tail = row.get("tail_message_id") or mid
+                    if body.host != "harness" and body.reason != "idle" and body.tail == tail:
+                        # Detached hooks can deliver a cut after a later turn was backed up.
+                        break
             elif kind == "extraction":
                 extracted = row.get("tail_message_id")
             elif kind in {"rewind", "unstarted_run"}:
