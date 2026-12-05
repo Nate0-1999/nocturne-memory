@@ -1,0 +1,21 @@
+{
+  "server": "0.1.998",
+  "model_endpoint": "http://127.0.0.1:54748/v1",
+  "policy": "pinned:openai:qwen3:1.7b",
+  "harness_archive": {
+    "thread": "9df171f4-bbcb-4d2f-8a15-13b259102881",
+    "final_post": "The copper notebook belongs in the archive.",
+    "item_uid": "01M92Y6MCAGVMCE9P18FMFDQFH",
+    "state": "pending"
+  },
+  "model_calls": [
+    [
+      "walk/extractor",
+      "extract"
+    ],
+    [
+      "walk/extractor",
+      "verdict"
+    ]
+  ]
+}
