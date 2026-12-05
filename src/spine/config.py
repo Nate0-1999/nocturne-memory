@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     embed_dim: Literal[1536] = 1536
     memory_max_tokens: int = Field(default=128, gt=0)
     label_max: int = Field(default=64, gt=0)
+    extraction_idle_hours: float | None = Field(default=24.0, gt=0)
     chat_model: str = "openrouter:z-ai/glm-5.3-flash"
     chat_base_url: str = "https://openrouter.ai/api/v1"
     spend_view_refresh_seconds: int = Field(default=60, gt=0)
@@ -62,6 +63,11 @@ class Settings(BaseSettings):
     # SPEC v2.128: curator nomination has its own band; create bands stay unchanged.
     curator_review_sim: float = Field(default=0.70, ge=0.0, le=1.0)
     curator_poll_seconds: float = Field(default=5.0, gt=0)
+
+    @field_validator("extraction_idle_hours", mode="before")
+    @classmethod
+    def disable_idle_worker(cls, value):
+        return None if isinstance(value, str) and value.lower() == "off" else value
 
     @model_validator(mode="after")
     def validate_dedup_bands(self) -> "Settings":

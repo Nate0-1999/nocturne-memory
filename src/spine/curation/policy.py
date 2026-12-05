@@ -8,6 +8,8 @@ from spine.model_policy import parse_model_policy
 
 
 class CuratorPolicy:
+    table = "curator_model_policy"
+
     def __init__(
         self,
         sessions: async_sessionmaker[AsyncSession],
@@ -26,7 +28,7 @@ class CuratorPolicy:
         async with self._sessions() as session:
             policy = await session.scalar(
                 text(
-                    "SELECT policy FROM curator_model_policy WHERE principal_id = :principal "
+                    f"SELECT policy FROM {self.table} WHERE principal_id = :principal "
                     "ORDER BY changed_at DESC, event_uid DESC LIMIT 1"
                 ),
                 {"principal": principal_id},
@@ -38,9 +40,13 @@ class CuratorPolicy:
         async with self._sessions() as session, session.begin():
             await session.execute(
                 text(
-                    "INSERT INTO curator_model_policy (event_uid, principal_id, policy) "
+                    f"INSERT INTO {self.table} (event_uid, principal_id, policy) "
                     "VALUES (:event, :principal, :policy)"
                 ),
                 {"event": mint_ulid(), "principal": principal_id, "policy": policy},
             )
         return policy
+
+
+class ExtractorPolicy(CuratorPolicy):
+    table = "extractor_model_policy"

@@ -177,9 +177,22 @@ async def test_models_match_authoritative_c2_schema(
         "workflow_job",
         "workflow_run",
         "extraction_receipt",
+        "extractor_model_policy",
+        "conversation_extraction",
     )
 
     expected_columns = {
+        "conversation_extraction": (
+            "principal_id",
+            "host",
+            "thread",
+            "scope",
+            "tail",
+            "worker",
+            "lease_until",
+            "prepared",
+            "result",
+        ),
         "extraction_receipt": ("principal_id", "candidate_id", "request_hash", "result"),
         "retrain_progress": ("job_id", "points"),
         "retrain_job": ("job_id", "result", "error", "created_at"),
@@ -303,6 +316,7 @@ async def test_models_match_authoritative_c2_schema(
             "created_at",
         ),
         "curator_model_policy": ("event_uid", "principal_id", "policy", "changed_at"),
+        "extractor_model_policy": ("event_uid", "principal_id", "policy", "changed_at"),
         "curator_trigger_state": (
             "principal_id",
             "admitted_writes",
@@ -512,6 +526,7 @@ async def test_models_match_authoritative_c2_schema(
         for name, table in Base.metadata.tables.items()
     }
     assert nullable == {
+        "conversation_extraction": {"worker", "lease_until", "prepared", "result"},
         "extraction_receipt": set(),
         "workflow_job": {"next_run_at", "trigger_cursor"},
         "workflow_run": {"verdict", "finished_at", "request"},
@@ -545,6 +560,7 @@ async def test_models_match_authoritative_c2_schema(
         "approval_decision": set(),
         "curator_trigger_state": set(),
         "curator_model_policy": set(),
+        "extractor_model_policy": set(),
         "curator_run": {"error"},
         "curator_finding": set(),
         "curator_verdict": set(),
@@ -591,6 +607,7 @@ async def test_models_match_authoritative_c2_schema(
         for name, table in Base.metadata.tables.items()
     }
     assert primary_keys == {
+        "conversation_extraction": ("principal_id", "host", "thread", "scope", "tail"),
         "extraction_receipt": ("principal_id", "candidate_id"),
         "workflow_job": ("job_id",),
         "workflow_run": ("run_id",),
@@ -603,6 +620,7 @@ async def test_models_match_authoritative_c2_schema(
         "approval_decision": ("decision_uid",),
         "curator_trigger_state": ("principal_id",),
         "curator_model_policy": ("event_uid",),
+        "extractor_model_policy": ("event_uid",),
         "curator_run": ("run_uid",),
         "curator_finding": ("finding_uid",),
         "curator_verdict": ("verdict_uid",),
@@ -630,6 +648,15 @@ async def test_models_match_authoritative_c2_schema(
         for column in table.c
     }
     assert types == {
+        "conversation_extraction.principal_id": "TEXT",
+        "conversation_extraction.host": "TEXT",
+        "conversation_extraction.thread": "TEXT",
+        "conversation_extraction.scope": "TEXT",
+        "conversation_extraction.tail": "TEXT",
+        "conversation_extraction.worker": "UUID",
+        "conversation_extraction.lease_until": "TIMESTAMP WITH TIME ZONE",
+        "conversation_extraction.prepared": "JSONB",
+        "conversation_extraction.result": "JSONB",
         "extraction_receipt.principal_id": "TEXT",
         "extraction_receipt.candidate_id": "UUID",
         "extraction_receipt.request_hash": "TEXT",
@@ -737,9 +764,13 @@ async def test_models_match_authoritative_c2_schema(
         "approval_decision.created_at": "TIMESTAMP WITH TIME ZONE",
         "curator_trigger_state.principal_id": "TEXT",
         "curator_model_policy.event_uid": "TEXT",
+        "extractor_model_policy.event_uid": "TEXT",
         "curator_model_policy.principal_id": "TEXT",
+        "extractor_model_policy.principal_id": "TEXT",
         "curator_model_policy.policy": "TEXT",
+        "extractor_model_policy.policy": "TEXT",
         "curator_model_policy.changed_at": "TIMESTAMP WITH TIME ZONE",
+        "extractor_model_policy.changed_at": "TIMESTAMP WITH TIME ZONE",
         "curator_trigger_state.admitted_writes": "BIGINT",
         "curator_trigger_state.last_run_writes": "BIGINT",
         "curator_trigger_state.pressure_events": "BIGINT",
@@ -957,6 +988,7 @@ async def test_models_match_authoritative_c2_schema(
         "approval_decision.created_at": "now()",
         "curator_trigger_state.admitted_writes": "0",
         "curator_model_policy.changed_at": "clock_timestamp()",
+        "extractor_model_policy.changed_at": "clock_timestamp()",
         "curator_trigger_state.last_run_writes": "0",
         "curator_trigger_state.pressure_events": "0",
         "curator_trigger_state.last_run_pressure": "0",
@@ -999,10 +1031,12 @@ async def test_models_match_authoritative_c2_schema(
         for name, table in Base.metadata.tables.items()
     }
     assert checks == {
+        "conversation_extraction": {},
         "extraction_receipt": {},
         "retrain_progress": {},
         "retrain_job": {},
         "curator_model_policy": {},
+        "extractor_model_policy": {},
         "workflow_job": {},
         "workflow_run": {
             "workflow_run_state_check": (

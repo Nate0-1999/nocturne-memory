@@ -1205,3 +1205,28 @@ class ExtractionReceipt(Base):
     candidate_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     request_hash: Mapped[str] = mapped_column(Text, nullable=False)
     result: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+
+class ExtractorModelPolicy(Base):
+    __tablename__ = "extractor_model_policy"
+
+    event_uid: Mapped[str] = mapped_column(Text, primary_key=True)
+    principal_id: Mapped[str] = mapped_column(Text)
+    policy: Mapped[str] = mapped_column(Text)
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+
+class ConversationExtractionJob(Base):
+    __tablename__ = "conversation_extraction"
+
+    principal_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    host: Mapped[str] = mapped_column(Text, primary_key=True)
+    thread: Mapped[str] = mapped_column(Text, primary_key=True)
+    scope: Mapped[str] = mapped_column(Text, primary_key=True)
+    tail: Mapped[str] = mapped_column(Text, primary_key=True)
+    worker: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prepared: Mapped[dict | None] = mapped_column(JSONB)
+    result: Mapped[dict | None] = mapped_column(JSONB)

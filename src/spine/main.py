@@ -1,8 +1,9 @@
 """FastAPI application factory for the Spine service."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from http import HTTPStatus
 from typing import Annotated
 from urllib.parse import urlparse
@@ -20,9 +21,10 @@ from spine.api_contract import API_CONTRACT_VERSION
 from spine.auth import StaticBearerAuthMiddleware
 from spine.config import Settings
 from spine.curation.diagnostics import HealthReportBuilder
-from spine.curation.policy import CuratorPolicy
+from spine.curation.policy import CuratorPolicy, ExtractorPolicy
 from spine.curation.provider import (
     CuratorVerdictProvider,
+    OpenRouterBackgroundProvider,
     OpenRouterCuratorProvider,
     UnavailableCuratorProvider,
 )
@@ -34,6 +36,9 @@ from spine.db.migrate import packaged_head
 from spine.db.session import make_session_factory
 from spine.embeddings import EmbeddingProvider
 from spine.embeddings.router import build_embedding_router
+from spine.extraction.idle import run_idle
+from spine.extraction.router import router as extraction_router
+from spine.extraction.service import ConversationExtractor
 from spine.inject.annotations import InjectionEventAnnotationService
 from spine.inject.decisions import DecisionService
 from spine.inject.router import router as inject_router
@@ -147,6 +152,24 @@ def create_app(
             curator_verdict_provider = owned_curator_provider
         else:
             curator_verdict_provider = UnavailableCuratorProvider()
+    extractor_policy = ExtractorPolicy(
+        session_factory, resolved.chat_model, base_url=resolved.chat_base_url
+    )
+    extractor_provider = (
+        OpenRouterBackgroundProvider(
+            api_key=configured_key,
+            model=resolved.chat_model,
+            base_url=resolved.chat_base_url,
+            spend_service=spend_service,
+            policy=extractor_policy,
+            timeout=180,
+        )
+        if configured_key
+        else None
+    )
+    extractor = ConversationExtractor(
+        session_factory, memory_service, queue_service, extractor_provider, resolved
+    )
     curator_service = CuratorService(
         session_factory,
         HealthReportBuilder(
@@ -231,6 +254,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        idle_task = asyncio.create_task(run_idle(extractor))
         learner_worker.start()
         if curator_worker_enabled:
             curator_worker.start()
@@ -241,6 +265,11 @@ def create_app(
         try:
             yield
         finally:
+            idle_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await idle_task
+            if extractor_provider:
+                await extractor_provider.aclose()
             await learner_worker.stop()
             if curator_worker_enabled:
                 await curator_worker.stop()
@@ -268,6 +297,8 @@ def create_app(
     app.state.memory_service = memory_service
     app.state.queue_service = queue_service
     app.state.curator_service = curator_service
+    app.state.extractor = extractor
+    app.state.extractor_policy = extractor_policy
     app.state.curator_policy = curator_policy
     app.state.curator_worker = curator_worker
     app.state.symphony_service = symphony_service
@@ -367,6 +398,7 @@ def create_app(
     app.include_router(portability_router)
     app.include_router(memory_router)
     app.include_router(queue_router)
+    app.include_router(extraction_router)
     app.include_router(curation_router)
     app.include_router(spend_router)
     app.include_router(symphony_router)

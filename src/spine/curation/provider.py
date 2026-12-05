@@ -35,7 +35,11 @@ class CuratorVerdictProvider(Protocol):
     ) -> CuratorVerdictDraft: ...
 
 
-class CuratorProviderError(RuntimeError):
+class MemoryModelError(RuntimeError):
+    """A background model could not complete its request."""
+
+
+class CuratorProviderError(MemoryModelError):
     """The verdict model failed or returned an invalid bounded verdict."""
 
 
@@ -57,8 +61,10 @@ class UnavailableCuratorProvider:
         raise CuratorProviderError("curator model is not configured")
 
 
-class OpenRouterCuratorProvider:
-    """One structured OpenRouter call per deterministic finding."""
+class OpenRouterBackgroundProvider:
+    """Resolve one Memory model per job and record every completion."""
+
+    error_type = MemoryModelError
 
     def __init__(
         self,
@@ -72,7 +78,7 @@ class OpenRouterCuratorProvider:
         policy: CuratorPolicy | None = None,
     ) -> None:
         if not api_key.strip():
-            raise ValueError("curator provider requires an OpenRouter key")
+            raise ValueError("Memory model provider requires an API key")
         self._api_key = api_key
         self._provider = "openrouter" if base_url == "https://openrouter.ai/api/v1" else "openai"
         self._spend_service = spend_service
@@ -102,6 +108,114 @@ class OpenRouterCuratorProvider:
             self._run_models[key] = cached
         return cached
 
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        model: str,
+        run_uid: str,
+        machine_id: str,
+        principal_id: str,
+        finding: HealthFinding | None = None,
+    ) -> str:
+        role = "curator verdict" if finding else "extractor"
+        try:
+            response = await self._client.post(
+                self._endpoint,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json={
+                    "model": model,
+                    "temperature": 0,
+                    "messages": messages,
+                    "response_format": {"type": "json_object"},
+                    **background_provider_routing(self._endpoint),
+                },
+                timeout=self._timeout,
+            )
+        except httpx.RequestError as exc:
+            raise self.error_type(f"{role} request failed") from exc
+        if response.status_code < 200 or response.status_code >= 300:
+            raise self.error_type(f"{role} provider returned HTTP {response.status_code}")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise self.error_type(f"{role} response was malformed") from exc
+        await self._receipt(
+            payload,
+            response=response,
+            run_uid=run_uid,
+            machine_id=machine_id,
+            principal_id=principal_id,
+            finding=finding,
+            model=model,
+        )
+        try:
+            content = payload["choices"][0]["message"]["content"]
+            if not isinstance(content, str):
+                raise TypeError("content is not text")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise self.error_type(f"{role} response was malformed") from exc
+        return content
+
+    async def _receipt(
+        self,
+        payload: object,
+        *,
+        response: httpx.Response,
+        run_uid: str,
+        machine_id: str,
+        principal_id: str,
+        finding: HealthFinding | None,
+        model: str,
+    ) -> None:
+        data = payload if isinstance(payload, dict) else {}
+        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        raw_cost = usage.get("cost")
+        try:
+            cost = None if raw_cost is None else Decimal(str(raw_cost))
+        except InvalidOperation:
+            cost = None
+        event = SpendEventInput(
+            event_uid=mint_ulid(),
+            ts=datetime.now(UTC),
+            product_type="llm.request",
+            quantity_type="request",
+            unit_of_measure="request",
+            quantity=Decimal(1),
+            cost_usd=cost,
+            basis="measured" if cost is not None else "estimated",
+            behavior="variable",
+            purpose="curation" if finding else "extraction",
+            principal_id=principal_id,
+            machine_id=machine_id,
+            origin_agent="maintenance" if finding else "extractor",
+            run_id=run_uid,
+            model=str(data.get("model") or model),
+            provider=self._provider,
+            ref=response.headers.get("x-request-id")
+            or (f"curator:{run_uid}:{finding.ordinal}" if finding else f"extractor:{run_uid}"),
+            meta={
+                **({"finding_kind": finding.kind} if finding else {}),
+                "prompt_tokens": _json_int(usage.get("prompt_tokens")),
+                "completion_tokens": _json_int(usage.get("completion_tokens")),
+            },
+        )
+        await self._spend_service.append([event])
+
+    def finish(self, principal_id: str, run_uid: str) -> None:
+        self._run_models.pop((principal_id, run_uid), None)
+
+    async def aclose(self) -> None:
+        await self._catalog.aclose()
+        if self._owns_client:
+            await self._client.aclose()
+
+
+class OpenRouterCuratorProvider(OpenRouterBackgroundProvider):
+    """One structured verdict per deterministic finding."""
+
+    error_type = CuratorProviderError
+
     async def verdict(
         self,
         finding: HealthFinding,
@@ -127,12 +241,12 @@ class OpenRouterCuratorProvider:
         # v2.133 / M4IN: a verdict missing what its action needs goes back once with the
         # rule it broke (gpt-4.1-mini merged without label, body and keywords).
         for attempt in (0, 1):
-            content = await self._verdict_content(
+            content = await self.complete(
                 messages,
                 model=model,
                 run_uid=run_uid,
                 machine_id=machine_id,
-                report=report,
+                principal_id=report.principal_id,
                 finding=finding,
             )
             try:
@@ -142,7 +256,9 @@ class OpenRouterCuratorProvider:
                     "; ".join(
                         f"{'.'.join(map(str, item['loc'])) or 'verdict'}: {item['msg']}"
                         for item in exc.errors()
-                    ) if isinstance(exc, ValidationError) else str(exc)
+                    )
+                    if isinstance(exc, ValidationError)
+                    else str(exc)
                 )
                 if attempt == 1:
                     raise CuratorProviderError(
@@ -159,105 +275,6 @@ class OpenRouterCuratorProvider:
                     },
                 ]
         raise CuratorProviderError("curator verdict response was malformed")
-
-    async def _verdict_content(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        model: str,
-        run_uid: str,
-        machine_id: str,
-        report: PalaceHealthReport,
-        finding: HealthFinding,
-    ) -> str:
-        try:
-            response = await self._client.post(
-                self._endpoint,
-                headers={"Authorization": f"Bearer {self._api_key}"},
-                json={
-                    "model": model,
-                    "temperature": 0,
-                    "messages": messages,
-                    "response_format": {"type": "json_object"},
-                    **background_provider_routing(self._endpoint),
-                },
-                timeout=self._timeout,
-            )
-        except httpx.RequestError as exc:
-            raise CuratorProviderError("curator verdict request failed") from exc
-        if response.status_code < 200 or response.status_code >= 300:
-            raise CuratorProviderError(
-                f"curator verdict provider returned HTTP {response.status_code}"
-            )
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise CuratorProviderError("curator verdict response was malformed") from exc
-        await self._receipt(
-            payload,
-            response=response,
-            run_uid=run_uid,
-            machine_id=machine_id,
-            principal_id=report.principal_id,
-            finding=finding,
-            model=model,
-        )
-        try:
-            content = payload["choices"][0]["message"]["content"]
-            if not isinstance(content, str):
-                raise TypeError("content is not text")
-        except (KeyError, IndexError, TypeError) as exc:
-            raise CuratorProviderError("curator verdict response was malformed") from exc
-        return content
-
-    async def _receipt(
-        self,
-        payload: object,
-        *,
-        response: httpx.Response,
-        run_uid: str,
-        machine_id: str,
-        principal_id: str,
-        finding: HealthFinding,
-        model: str,
-    ) -> None:
-        data = payload if isinstance(payload, dict) else {}
-        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-        raw_cost = usage.get("cost")
-        try:
-            cost = None if raw_cost is None else Decimal(str(raw_cost))
-        except InvalidOperation:
-            cost = None
-        event = SpendEventInput(
-            event_uid=mint_ulid(),
-            ts=datetime.now(UTC),
-            product_type="llm.request",
-            quantity_type="request",
-            unit_of_measure="request",
-            quantity=Decimal(1),
-            cost_usd=cost,
-            basis="measured" if cost is not None else "estimated",
-            behavior="variable",
-            purpose="curation",
-            principal_id=principal_id,
-            machine_id=machine_id,
-            origin_agent="maintenance",
-            run_id=run_uid,
-            model=str(data.get("model") or model),
-            provider=self._provider,
-            ref=response.headers.get("x-request-id") or f"curator:{run_uid}:{finding.ordinal}",
-            meta={
-                "finding_kind": finding.kind,
-                "prompt_tokens": _json_int(usage.get("prompt_tokens")),
-                "completion_tokens": _json_int(usage.get("completion_tokens")),
-            },
-        )
-        await self._spend_service.append([event])
-
-    async def aclose(self) -> None:
-        await self._catalog.aclose()
-        if self._owns_client:
-            await self._client.aclose()
 
 
 def _verdict_prompt(finding: HealthFinding, report: PalaceHealthReport) -> str:
