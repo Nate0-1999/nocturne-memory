@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spine.contracts import (
@@ -443,16 +443,23 @@ def _ungraded_members(injection_id: UUID):
     )
 
 
+async def _active_add_head(
+    session: AsyncSession, memory_id: UUID, principal: str
+) -> Mapping[str, Any]:
+    heads = await _load_heads_for_update(session, {memory_id})
+    head = heads.get(memory_id)
+    if not head or head["principal_id"] != principal or head["status"] != "active":
+        raise InvalidCommitChoicesError(
+            "The added memory must be an active memory of this principal."
+        )
+    return head
+
+
 async def _ungraded_add(
     session: AsyncSession, command: FeedbackCommand, source: Mapping[str, Any]
 ) -> None:
     """Keep the human mark in revision history when a batch has no replay context."""
-    heads = await _load_heads_for_update(session, {command.memory_id})
-    head = heads.get(command.memory_id)
-    if not head or head["principal_id"] != source["principal_id"] or head["status"] != "active":
-        raise InvalidCommitChoicesError(
-            "The added memory must be an active memory of this principal."
-        )
+    head = await _active_add_head(session, command.memory_id, source["principal_id"])
     if await session.scalar(
         _ungraded_members(command.injection_id)
         .where(MemoryRevision.memory_id == command.memory_id)
@@ -476,6 +483,21 @@ async def _ungraded_add(
 async def _apply_feedback(
     session: AsyncSession, event: Mapping[str, Any], signal: FeedbackSignal
 ) -> None:
+    if event["outcome"] == "budget_cut" and signal == "mid_thread_added":
+        # This member was scored on the turn. Keep the budget evidence and
+        # record the human decision against that same frozen score.
+        await _active_add_head(session, _event_uuid(event, "memory_id"), event["principal_id"])
+        grade = dict(event)
+        del grade["id"]
+        grade.update(
+            event_uid=mint_ulid(),
+            shown_as="near_miss",
+            actor_class="human",
+            outcome=signal,
+            features={**event["features"], "_retrieval": {"sources": ["feedback"]}},
+        )
+        await session.execute(insert(InjectionEvent).values(grade))
+        return
     if signal in {"mid_thread_removed", "cited"}:
         memory_id = _event_uuid(event, "memory_id")
         heads = await _load_heads_for_update(session, {memory_id})

@@ -166,10 +166,12 @@ async def memory_session_factory(
 async def memory_app(
     memory_session_factory: async_sessionmaker[AsyncSession],
     embedding_provider: ScriptedEmbeddingProvider,
+    request: pytest.FixtureRequest,
 ) -> FastAPI:
     settings = Settings(
         database_url="postgresql+asyncpg://unused:unused@localhost/unused",
         token=TOKEN,
+        **getattr(request, "param", {}),
     )
     return create_app(
         settings,

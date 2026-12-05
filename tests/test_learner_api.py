@@ -1196,12 +1196,15 @@ async def test_learner_run_receipts_are_database_enforced_append_only(
     assert runs[0].trigger == "manual"
 
 
+@pytest.mark.parametrize("memory_app", [{"owner_principal_id": "owner"}], indirect=True)
 async def test_signal_25_wakes_real_worker_and_excludes_verification(
     memory_session_factory, memory_app, memory_client, monkeypatch
 ):
     """A-051: the worker evaluates the twenty-fifth counted row without compaction."""
     await _reset_proposals(memory_session_factory)
-    service = _service(memory_session_factory, min_dispositions=25)
+    assert memory_app.state.settings.learner_min_dispositions == 25
+    assert memory_app.state.settings.retrain_signal_stride == 25
+    service = memory_app.state.learner_service
     observed = asyncio.Queue()
     retrain = service.retrain_if_due
 
@@ -1215,8 +1218,7 @@ async def test_signal_25_wakes_real_worker_and_excludes_verification(
         await _insert_gate(memory_session_factory, gate=gate + 1)
     await _insert_gate(memory_session_factory, gate=13, machine_id="m2z4-verification")
     await _insert_passive_disposition(memory_session_factory, gate=14, outcome="auto_exited")
-    worker = LearnerWorker(service)
-    monkeypatch.setattr(memory_app.state, "learner_worker", worker)
+    worker = memory_app.state.learner_worker
     worker.start()
     try:
         assert await asyncio.wait_for(observed.get(), 4) is None

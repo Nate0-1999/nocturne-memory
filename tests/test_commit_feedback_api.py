@@ -1343,6 +1343,49 @@ async def test_feedback_on_overlapping_near_miss_and_cut_grades_one_row(
         }
 
 
+async def test_budget_cut_only_add_grades_the_turn_once(
+    memory_client, memory_session_factory, embedding_provider
+):
+    """A-031: a memory squeezed out beyond the last suggestion can earn one human grade."""
+    for n in range(4):
+        await _insert_memory(
+            memory_session_factory,
+            memory_id=UUID(int=n + 1),
+            label=f"Garden {n}",
+            body="The garden gate faces west",
+            bias=0.5,
+        )
+    batch = UUID(await _prepare_turn(memory_client, embedding_provider, model_context_tokens=20))
+    members = select(InjectionEvent).where(InjectionEvent.injection_id == batch)
+    async with memory_session_factory() as session:
+        rows = (await session.scalars(members)).all()
+        offered = {row.memory_id for row in rows if row.shown_as != "budget_cut"}
+        (cut,) = [row for row in rows if row.memory_id not in offered]
+        assert (cut.shown_as, cut.outcome) == ("budget_cut", "budget_cut")
+    feedback = {
+        "injection_id": str(batch),
+        "memory_id": str(cut.memory_id),
+        "signal": "mid_thread_added",
+    }
+    for _ in range(2):
+        _assert_json(await memory_client.post("/v1/feedback", json=feedback), 200)
+    async with memory_session_factory() as session:
+        rows = (
+            await session.scalars(
+                members.where(InjectionEvent.memory_id == cut.memory_id).order_by(InjectionEvent.id)
+            )
+        ).all()
+        assert [(r.shown_as, r.outcome) for r in rows] == [
+            ("budget_cut", "budget_cut"),
+            ("near_miss", "mid_thread_added"),
+        ]
+        grade = rows[1]
+        assert grade.actor_class == "human" and grade.scorer_version == cut.scorer_version
+        assert grade.score == cut.score
+        assert grade.features["sem"] == cut.features["sem"]
+        assert (await session.get(MemoryUnit, cut.memory_id)).revision == 1
+
+
 async def test_empty_batch_add_is_visible_once_without_a_grade(
     memory_client, memory_session_factory, embedding_provider
 ):
@@ -1653,7 +1696,7 @@ async def test_lineage_failures_roll_back_commit_and_feedback(
     }
 
 
-async def _prepare_turn(client, provider, principal="owner"):
+async def _prepare_turn(client, provider, principal="owner", *, model_context_tokens=8192):
     prompt = "remember the garden"
     provider.set(prompt, basis_vector(0))
     return _assert_json(
@@ -1667,19 +1710,20 @@ async def _prepare_turn(client, provider, principal="owner"):
                 "project_key": "alpha",
                 "location_path": "garden",
                 "prompt": prompt,
-                "model_context_tokens": 8192,
+                "model_context_tokens": model_context_tokens,
             },
         ),
         200,
     )["injection_id"]
 
 
+@pytest.mark.parametrize("memory_app", [{"owner_principal_id": "palace-owner"}], indirect=True)
 @pytest.mark.parametrize(
     "requested,memory_owner,status",
     [
-        (None, "local", 422),
-        ("local", "local", 422),
-        ("peer", "local", 422),
+        (None, "palace-owner", 422),
+        ("palace-owner", "palace-owner", 422),
+        ("peer", "palace-owner", 422),
         ("peer", "peer", 200),
     ],
 )
@@ -1790,6 +1834,37 @@ async def test_answer_state_problem(memory_app, memory_client, monkeypatch, fail
         409,
         "POST /v1/inject/answer",
     )
+
+
+async def test_feedback_maps_missing_decision_head_to_conflict(
+    memory_client, memory_session_factory
+):
+    """A-036: a host can display a decision conflict if a recorded member has no head."""
+    batch, member = uuid4(), uuid4()
+    await _insert_event(
+        memory_session_factory,
+        injection_id=batch,
+        memory_id=member,
+        rank=1,
+        shown_as="injected",
+        event_seed=601,
+        label="Missing",
+        body="Frozen body",
+        outcome="kept",
+    )
+    problem = _assert_problem(
+        await memory_client.post(
+            "/v1/feedback",
+            json={
+                "injection_id": str(batch),
+                "memory_id": str(member),
+                "signal": "mid_thread_removed",
+            },
+        ),
+        409,
+        "POST /v1/feedback",
+    )
+    assert str(member) in problem["detail"]
 
 
 async def test_successful_answer_wakes_learner(
